@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import * as trafficMeter from '../supabase/trafficMeter.ts';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createRequire, Module } from 'node:module';
@@ -555,6 +556,7 @@ function testApi() {
       canCompleteProductionPreparationTeam:(_user,team)=>Boolean(state.user)&&workProgress.isProductionCompletableTeam(team)&&(state.isAdmin||state.preparationTeams.includes(team))
     },
     '@/lib/auth/session':{getAuthenticatedUser:async()=>({user:state.user,code:'UNAUTHORIZED'})},
+    '@/lib/supabase/trafficMeter': trafficMeter,
     '@/lib/supabase/admin':{supabaseAdmin:{from:table=>new Query(table)}},
     '@/lib/utils/productionPlanDate':planDates,
     '@/lib/utils/productionRecurringTasks':recurring,
@@ -1816,6 +1818,7 @@ test('technology reference requires preparation access and only returns the matc
     '@/lib/auth/access':{canSeeTab:()=>allowed},
     '@/lib/auth/session':{getAuthenticatedUser:async()=>({user,code:'UNAUTHORIZED'})},
     '@/lib/utils/productionTaskReference':taskReference,
+    '@/lib/supabase/trafficMeter': trafficMeter,
     '@/lib/supabase/admin':{supabaseAdmin:{from:()=>({select:field=>{reads.push(field);return {
       eq:()=>({maybeSingle:async()=>({data:{value:field.includes('stationMappings')?[{station:'WTR 1',areaId:'hala-1'}]:[{id:'a',productIndex:'A1000',productName:'Product',variant:'base',materials:[]},{id:'b',productIndex:'B2000',productName:'Other',variant:'base',materials:[]}]},error:null})}),
       like:()=>({order:()=>({range:async()=>({data:[{id:'workspace:planner',version:1,preview:[{index:'A1000',name:'Product',station:'WTR 1',areaId:'hala-1',technologyId:'a',changedAt:'2026-09-21T08:00:00.000Z'}]}],error:null})})})

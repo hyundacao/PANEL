@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { canSeeTab } from '@/lib/auth/access';
 import { getAuthenticatedUser } from '@/lib/auth/session';
 import { supabaseAdmin } from '@/lib/supabase/admin';
+import { withTrafficSource } from '@/lib/supabase/trafficMeter';
 import { getWarsawProductionPlanDate } from '@/lib/utils/productionPlanDate';
 import {
   MAX_PERSONAL_TASKS,
@@ -209,6 +210,10 @@ const deleteOwnedRow = async (sessionId: string, ownerId: string, taskId: string
 };
 
 export async function GET(request: NextRequest) {
+  return withTrafficSource(request, handleGET);
+}
+
+async function handleGET(request: NextRequest) {
   try {
     const access = await ensureAccess(request);
     if (access.response || !access.user) return access.response;
@@ -220,6 +225,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  return withTrafficSource(request, handlePOST);
+}
+
+async function handlePOST(request: NextRequest) {
   try {
     const access = await ensureAccess(request);
     if (access.response || !access.user) return access.response;

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import * as trafficMeter from '../supabase/trafficMeter.ts';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { Module, createRequire } from 'node:module';
@@ -41,6 +42,7 @@ function planningApi() {
     '@/lib/planowanie-zapotrzebowania/palletSets': {},
     '@/lib/planowanie-zapotrzebowania/productCatalogSearch': {},
     '@/lib/planowanie-zapotrzebowania/fixedInventoryDevices': {},
+    '@/lib/supabase/trafficMeter': trafficMeter,
     '@/lib/supabase/admin': { supabaseAdmin: {
       from: () => ({ select: field => ({ eq: (_, id) => ({ maybeSingle: async () => {
         reads++;
@@ -294,6 +296,7 @@ function referenceApi() {
     '@/lib/auth/access': { canSeeTab: () => true },
     '@/lib/auth/session': { getAuthenticatedUser: async () => ({ user: { id: 'worker' } }) },
     '@/lib/utils/productionTaskReference': reference,
+    '@/lib/supabase/trafficMeter': trafficMeter,
     '@/lib/supabase/admin': { supabaseAdmin: { from: () => ({ select: field => {
       calls.push(field);
       return {

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { duringStocktakeMeasurement } from '@/lib/supabase/trafficWindow.mjs';
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import type { CellObject, WorkBook } from 'xlsx';
@@ -1087,6 +1088,9 @@ export default function PrzygotowanieProdukcjiPage() {
       ? 'Rozdzielcy, technicy uruchomienia i informacje dodatkowe.'
       : 'Mechanicy, inżynierowie procesu i graficy.';
   const activeViewRef = useRef(activeView);
+  const measuredView = preparationAccess ? (activeView === 'work-plan' ? workPlanView : activeView) : null;
+  const measuredViewRef = useRef(measuredView);
+  useEffect(() => { measuredViewRef.current = measuredView; }, [measuredView]);
   const refreshCurrentPlanRef = useRef<(() => void) | null>(null);
   const lastSyncAttemptRef = useRef(0);
   const lastSharedSettingsSyncRef = useRef(0);
@@ -1143,7 +1147,11 @@ export default function PrzygotowanieProdukcjiPage() {
           if (sessionVersionRef.current) query.set('since', sessionVersionRef.current);
           if (Date.now() - lastSharedSettingsSyncRef.current >= 60000) query.set('settings', '1');
         }
-        const response = await fetch(`/api/przygotowanie-produkcji?${query.toString()}`, { cache: 'no-store' });
+        const screen = measuredViewRef.current;
+        const response = await fetch(`/api/przygotowanie-produkcji?${query.toString()}`, {
+          cache: 'no-store',
+          headers: screen && duringStocktakeMeasurement() ? { 'x-prep-screen': screen } : undefined
+        });
         if (!response.ok) throw new Error('Nie udało się wczytać ustawień komentarzy. Odśwież widok, aby spróbować ponownie.');
         const data = await response.json() as StoredPlan;
         if (!active || planImportInFlightRef.current || importVersion !== planImportVersionRef.current) return;

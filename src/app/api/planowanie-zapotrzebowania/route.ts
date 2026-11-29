@@ -5,6 +5,7 @@ import { getAuthenticatedUser } from '@/lib/auth/session';
 import { readPlanningSaveBody, PlanningSaveBodyError } from '@/lib/planowanie-zapotrzebowania/saveBody.server';
 import { pruneMaterialPlanningRecord } from '@/lib/planowanie-zapotrzebowania/historyRetention';
 import { supabaseAdmin } from '@/lib/supabase/admin';
+import { withTrafficSource } from '@/lib/supabase/trafficMeter';
 import { buildTechnologyPreviewProjection, TECHNOLOGY_PREVIEW_FIELD } from '@/lib/utils/productionTaskReference';
 import {
   buildProductCatalogChoices,
@@ -341,6 +342,10 @@ const ensureAccess = async (request: NextRequest, write = false) => {
 };
 
 export async function GET(request: NextRequest) {
+  return withTrafficSource(request, handleGET);
+}
+
+async function handleGET(request: NextRequest) {
   const access = await ensureAccess(request);
   if (access.response) return access.response;
   const source = request.nextUrl.searchParams.get('source');
@@ -450,6 +455,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  return withTrafficSource(request, handlePOST);
+}
+
+async function handlePOST(request: NextRequest) {
   const access = await ensureAccess(request);
   if (access.response) return access.response;
   try {
@@ -470,6 +479,10 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  return withTrafficSource(request, handlePUT);
+}
+
+async function handlePUT(request: NextRequest) {
   const access = await ensureAccess(request, true);
   if (access.response || !access.user) return access.response;
   let body: unknown;

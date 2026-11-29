@@ -10,6 +10,7 @@ import {
 } from '@/lib/auth/access';
 import { getAuthenticatedUser } from '@/lib/auth/session';
 import { supabaseAdmin } from '@/lib/supabase/admin';
+import { withTrafficSource } from '@/lib/supabase/trafficMeter';
 import {
   getWarsawProductionPlanDate,
   isProductionPlanDate,
@@ -1212,6 +1213,10 @@ const syncToolroomReturns = async (sessionId: string, userName: string) => {
 };
 
 export async function GET(request: NextRequest) {
+  return withTrafficSource(request, handleGET);
+}
+
+async function handleGET(request: NextRequest) {
   try {
     const access = await ensureAccess(request);
     if (access.response) return access.response;
@@ -1561,6 +1566,10 @@ const restoreCompletedProductionWork = async (taskId: string, eventId: string, s
 };
 
 export async function POST(request: NextRequest) {
+  return withTrafficSource(request, handlePOST);
+}
+
+async function handlePOST(request: NextRequest) {
   try {
     const access = await ensureAccess(request);
     if (access.response || !access.user) return access.response;

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { canSeeTab } from '@/lib/auth/access';
 import { getAuthenticatedUser } from '@/lib/auth/session';
 import { supabaseAdmin } from '@/lib/supabase/admin';
+import { withTrafficSource } from '@/lib/supabase/trafficMeter';
 import { buildSelectedTaskTechnologyReference, buildTechnologyPreviewProjection, TECHNOLOGY_PREVIEW_FIELD } from '@/lib/utils/productionTaskReference';
 
 export const dynamic = 'force-dynamic';
@@ -83,6 +84,10 @@ const loadSelections = async (date: string) => {
 };
 
 export async function GET(request: NextRequest) {
+  return withTrafficSource(request, handleGET);
+}
+
+async function handleGET(request: NextRequest) {
   const auth = await getAuthenticatedUser(request);
   if (!auth.user) return NextResponse.json({ code: auth.code ?? 'UNAUTHORIZED' }, { status: 401 });
   if (!canSeeTab(auth.user, 'PRZYGOTOWANIE_PRODUKCJI', 'przygotowanie-produkcji')) {

@@ -32,6 +32,8 @@
 
 ## SQL I Wdrozenie
 
+- Pomiar egress 30.11.2026: [licznik](<../../src/lib/supabase/trafficMeter.ts>), [okno i odczyt](<../diagnostyka-transferu-20261130.md>). Tylko odpowiedzi serwerowego Data API; osobny prefiks diagnostyczny, bez zmian danych biznesowych.
+
 - Wejscie: [supabase/CZYTAJ_NAJPIERW](<../../supabase/CZYTAJ_NAJPIERW.md>). Nie uruchamiaj plikow historycznych ani calej instalacji dla poprawki jednego parametru.
 - Moduly: [01](<../../supabase/01_konta_i_uprawnienia.sql>), [02](<../../supabase/02_magazyn_przemialow.sql>), [03](<../../supabase/03_przesuniecia_erp.sql>), [04](<../../supabase/04_spis_rzeczywisty_i_stany_erp.sql>), [05](<../../supabase/05_farby_i_tasmy.sql>), [06](<../../supabase/06_przygotowanie_produkcji.sql>), [07](<../../supabase/07_planowanie_zapotrzebowania.sql>), [08](<../../supabase/08_raporty.sql>), [09](<../../supabase/09_powiadomienia.sql>), [10](<../../supabase/10_zabezpieczenia.sql>), [11](<../../supabase/11_indeksy_kartotek.sql>).
 - `IF NOT EXISTS` nie aktualizuje istniejacej definicji. Istnienie pliku nie potwierdza wykonania SQL w bazie.

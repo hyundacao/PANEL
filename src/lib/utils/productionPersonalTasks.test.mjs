@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import * as trafficMeter from '../supabase/trafficMeter.ts';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -113,6 +114,7 @@ function personalApi() {
     'next/server':{NextResponse:{json:(data,options)=>new Response(JSON.stringify(data),{status:options?.status??200,headers:{'Content-Type':'application/json'}})}},
     '@/lib/auth/access':{canSeeTab:()=>state.allowed},
     '@/lib/auth/session':{getAuthenticatedUser:async()=>({user:state.user,code:state.user?null:'UNAUTHORIZED'})},
+    '@/lib/supabase/trafficMeter': trafficMeter,
     '@/lib/supabase/admin':{supabaseAdmin:{from:(table)=>new Query(table)}},
     '@/lib/utils/productionPlanDate':{getWarsawProductionPlanDate:(date)=>date instanceof Date?planDates.getWarsawProductionPlanDate(date):state.today},
     '@/lib/utils/productionPersonalTasks':personal

@@ -6,6 +6,7 @@ import { PALLET_SET_SOURCE_TYPE, normalizePalletSets, refreshPalletSetCatalogNam
 import { addPalletInventory, updatePalletInventory, removePalletInventory } from '@/lib/planowanie-zapotrzebowania/palletInventoryServer';
 import { after, NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
+import { withTrafficSource } from '@/lib/supabase/trafficMeter';
 import { formatDate } from '@/lib/utils/format';
 import { isRegrindStatsWarehouse } from '@/lib/utils/regrindStats';
 import { expandTransferStatsRows, isActiveTransferForStats } from '@/lib/utils/transferCancellation';
@@ -8984,6 +8985,10 @@ const handleAction = async (action: string, payload: any, currentUser: AppUser) 
 };
 
 export async function POST(request: NextRequest) {
+  return withTrafficSource(request, handlePOST);
+}
+
+async function handlePOST(request: NextRequest) {
   try {
     const auth = await getAuthenticatedUser(request);
     if (!auth.user) {
