@@ -2314,8 +2314,10 @@ const ORIGINAL_INVENTORY_PURGE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 let originalErpCatalogCache: { items: OriginalInventoryCatalogEntry[]; expiresAt: number } | null = null;
 let originalErpCatalogLoad: Promise<OriginalInventoryCatalogEntry[]> | null = null;
-let originalCatalogCache: { items: OriginalInventoryCatalogEntry[]; expiresAt: number } | null = null;
-let originalCatalogLoad: Promise<OriginalInventoryCatalogEntry[]> | null = null;
+type OriginalCatalogSnapshot = { items: OriginalInventoryCatalogEntry[]; version: number | null };
+let originalCatalogCache: (OriginalCatalogSnapshot & { expiresAt: number }) | null = null;
+let originalCatalogLoad: Promise<OriginalCatalogSnapshot> | null = null;
+let originalRegisterRead: { version: number; value: ReturnType<typeof readOriginalInventoryCatalogRegister> } | null = null;
 let originalCatalogGeneration = 0;
 let originalSearchSourceGeneration = '';
 let originalSearchPrepareAt = 0;
@@ -2386,13 +2388,39 @@ const fetchAllOriginalCatalogRows = async () => {
   return rows;
 };
 
-const fetchOriginalCatalog = async () => {
+// SQL 12 advances this row on changes to either the catalog or its register.
+// Without a trustworthy version, retain the original full-read behavior.
+const readOriginalCatalogVersion = async (): Promise<number | null> => {
+  try {
+    const { data, error } = await supabaseAdmin.from('original_inventory_search_meta')
+      .select('generation').eq('id', true).abortSignal(AbortSignal.timeout(1500)).maybeSingle();
+    const version = Number(data?.generation);
+    if (!error && Number.isSafeInteger(version) && version > 0) return version;
+  } catch { /* Optional metadata; the normal catalog read still enforces its own errors. */ }
+  return null;
+};
+
+const readRegisterAtVersion = (version: number | null) => {
+  if (version === null) {
+    originalRegisterRead = null;
+    return readOriginalInventoryCatalogRegister(supabaseAdmin);
+  }
+  if (originalRegisterRead?.version === version) return originalRegisterRead.value;
+  const value = readOriginalInventoryCatalogRegister(supabaseAdmin);
+  originalRegisterRead = { version, value };
+  void value.catch(() => { if (originalRegisterRead?.value === value) originalRegisterRead = null; });
+  return value;
+};
+
+const fetchOriginalCatalog = async (): Promise<OriginalCatalogSnapshot> => {
+  const version = await readOriginalCatalogVersion();
+  if (version !== null && originalCatalogCache?.version === version) return originalCatalogCache;
   const data = await fetchAllOriginalCatalogRows();
-  const { state } = await readOriginalInventoryCatalogRegister(supabaseAdmin);
+  const { state } = await readRegisterAtVersion(version);
   const mapped = data
     .filter((row) => String(row.index_code ?? '').trim().length > 0)
     .map(mapOriginalInventoryCatalogEntry);
-  return state ? applyOriginalInventoryCatalogRegister(mapped, state) : linkOriginalInventoryM10Indices(mapped);
+  return { version, items: state ? applyOriginalInventoryCatalogRegister(mapped, state) : linkOriginalInventoryM10Indices(mapped) };
 };
 
 const loadOriginalCatalog = async (): Promise<OriginalInventoryCatalogEntry[]> => {
@@ -2403,10 +2431,10 @@ const loadOriginalCatalog = async (): Promise<OriginalInventoryCatalogEntry[]> =
   const loading = originalCatalogLoad;
   const generation = originalCatalogGeneration;
   try {
-    const items = await loading;
+    const snapshot = await loading;
     if (generation !== originalCatalogGeneration) return loadOriginalCatalog();
-    originalCatalogCache = { items, expiresAt: Date.now() + ORIGINAL_CATALOG_CACHE_MS };
-    return items;
+    originalCatalogCache = { ...snapshot, expiresAt: Date.now() + ORIGINAL_CATALOG_CACHE_MS };
+    return snapshot.items;
   } finally {
     if (originalCatalogLoad === loading) originalCatalogLoad = null;
   }
@@ -2482,6 +2510,7 @@ const invalidateOriginalCatalogCache = () => {
   originalCatalogGeneration++;
   originalCatalogLoad = null;
   originalCatalogCache = null;
+  originalRegisterRead = null;
   originalCatalogSpisSearchSource = null;
   originalCatalogSpisSearchItems = [];
   originalCatalogSpisSearchResults.clear();
@@ -6911,8 +6940,9 @@ const handleAction = async (action: string, payload: any, currentUser: AppUser) 
         if (isMissingOriginalInventorySilosTableError(error)) return [];
         throw error;
       }
+      if (!data?.length) return [];
       const resolveName = buildOriginalInventoryNameResolver(await loadOriginalCatalog());
-      return (data ?? []).map(mapOriginalInventorySiloConfig).map((item) => ({
+      return data.map(mapOriginalInventorySiloConfig).map((item) => ({
         ...item, materialName: resolveName({ name: item.materialName, unit: 'kg' })
       }));
     }
@@ -7017,8 +7047,9 @@ const handleAction = async (action: string, payload: any, currentUser: AppUser) 
         if (isMissingOriginalInventoryGrindTasksTableError(error)) return [];
         throw error;
       }
+      if (!data?.length) return [];
       const resolveName = buildOriginalInventoryNameResolver(await loadOriginalCatalog());
-      return (data ?? []).map(mapOriginalInventoryGrindTask).map((item) => ({
+      return data.map(mapOriginalInventoryGrindTask).map((item) => ({
         ...item, materialName: resolveName({ name: item.materialName, unit: item.unit }),
         targetMaterialName: item.targetMaterialName ? resolveName({ name: item.targetMaterialName, unit: 'kg' }) : item.targetMaterialName
       }));
@@ -8024,11 +8055,11 @@ const handleAction = async (action: string, payload: any, currentUser: AppUser) 
     }
     case 'getOriginalInventoryCatalogFromErp': {
       const rows = await loadOriginalCatalogFromErpProxy();
-      const { state } = await readOriginalInventoryCatalogRegister(supabaseAdmin);
+      const { state } = await readRegisterAtVersion(await readOriginalCatalogVersion());
       return applyOriginalInventoryCatalogRegister(rows, state);
     }
     case 'getOriginalInventoryCatalogRestrictions': {
-      const { state } = await readOriginalInventoryCatalogRegister(supabaseAdmin);
+      const { state } = await readRegisterAtVersion(await readOriginalCatalogVersion());
       const activeNames = new Set((state?.items ?? []).map(item => normalizeOriginalInventoryNameKey(item.name)));
       return { blockedNames: [...new Set((state?.blocked ?? []).map(item => item.name))]
         .filter(name => !activeNames.has(normalizeOriginalInventoryNameKey(name))),
@@ -8049,7 +8080,8 @@ const handleAction = async (action: string, payload: any, currentUser: AppUser) 
       const { data, error } = await supabaseAdmin.from('material_planning_state')
         .select('pallet_sets:state->palletSets').eq('id', 'main').maybeSingle();
       if (error) throw error;
-      return refreshPalletSetCatalogNames(normalizePalletSets(data?.pallet_sets), await loadOriginalCatalog());
+      const sets = normalizePalletSets(data?.pallet_sets);
+      return sets.length ? refreshPalletSetCatalogNames(sets, await loadOriginalCatalog()) : sets;
     }
     case 'addOriginalInventoryPalletSet': {
       const owner = await inventoryOwner();

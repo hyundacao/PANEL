@@ -1,5 +1,7 @@
 'use client';
 
+import { startPersonalTasksPolling } from './personalTasksPolling';
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarClock, Check, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
@@ -199,22 +201,7 @@ export function PersonalTasksPanel() {
     }
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    const refresh = async (quiet = false) => {
-      if (!active || busyRef.current) return;
-      await loadTasks(quiet);
-    };
-    void refresh();
-    const interval = window.setInterval(() => void refresh(true), 30_000);
-    const onFocus = () => void refresh(true);
-    window.addEventListener('focus', onFocus);
-    return () => {
-      active = false;
-      window.clearInterval(interval);
-      window.removeEventListener('focus', onFocus);
-    };
-  }, [loadTasks]);
+  useEffect(() => startPersonalTasksPolling(loadTasks, () => busyRef.current), [loadTasks]);
 
   const runAction = async (key: string, body: Record<string, unknown>, onSuccess?: () => void) => {
     if (busyRef.current) return;

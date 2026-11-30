@@ -15,7 +15,7 @@ const row = (item, id = 'old') => ({ id, name: item.name, unit: item.unit, index
 function fixture() {
   const state = {
     user: { id: 'test', username: 'counter', name: 'Counter', role: 'USER', access: { warehouses: { PLANOWANIE_ZAPOTRZEBOWANIA: { readOnly: false, tabs: ['planowanie-zapotrzebowania'] } } } },
-    tables: { original_inventory_catalog: [], original_inventory_erp_snapshots: [], paint_tape_inventory_sessions: [], audit_logs: [], material_planning_state: [] },
+    tables: { original_inventory_catalog: [], original_inventory_search_meta: [], original_inventory_erp_snapshots: [], paint_tape_inventory_sessions: [], audit_logs: [], material_planning_state: [] },
     operations: [], failCatalogRead: false, failCatalogWriteFrom: Infinity, catalogWrites: 0,
     beforeCatalogWrite: null, beforeRegisterSave: null, pdfItems: [], holdCatalogRead: null, afterWork: [], purgeError: null, renameError: null, indicesMigrationMissing: false
   };
@@ -166,6 +166,52 @@ const registerRow = (name, indexCode, indexCode2 = indexCode, unit = 'szt.') => 
 const saveRegisterFixture = (f, items, blocked = []) => {
   f.state.tables.material_planning_state.push({id:REGISTER_ID,revision:1,state:{version:1,items,blocked,importedAt:'2026-10-31',sourceFileName:'master.xlsx'}});
 };
+
+test('expiry and concurrent readers hit only the generation, imports reload pages and exclusions', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-20T08:00:00Z') });
+  const f = fixture();
+  const meta = {id:true, generation:10};
+  f.state.tables.original_inventory_search_meta.push(meta);
+  const items = Array.from({length: 2101}, (_, i) => row(material({name:'PART '+i, indexCode:'TEST-'+i}), 'id-'+i));
+  f.state.tables.original_inventory_catalog.push(...items);
+  saveRegisterFixture(f, [], [registerRow('BLOCKED A','OLD-A')]);
+  const reads = table => f.state.operations.filter(op => op.table===table && op.mode==='select').length;
+  const catalog = () => f.app('getOriginalInventoryCatalog');
+  const restrictions = () => f.app('getOriginalInventoryCatalogRestrictions');
+  const initial = await catalog();
+  assert.equal(initial.length, 2101);
+  assert.equal(reads('original_inventory_catalog'), 3);
+  assert.deepEqual((await restrictions()).blockedNames,['BLOCKED A']);
+  t.mock.timers.tick(300_001);
+  await Promise.all([catalog(),catalog()]);
+  assert.equal(reads('original_inventory_search_meta'),3);
+  assert.equal(reads('original_inventory_catalog'),3);
+  assert.equal(reads('material_planning_state'),1);
+  items[0].name='NEW PART';
+  f.state.tables.material_planning_state[0].state.blocked=[registerRow('BLOCKED B','OLD-B')];
+  meta.generation++;
+  assert.deepEqual((await restrictions()).blockedNames,['BLOCKED B']);
+  t.mock.timers.tick(300_001);
+  assert.ok((await catalog()).some(it=>it.name==='NEW PART'));
+  assert.equal(reads('original_inventory_catalog'),6);
+  assert.equal(reads('material_planning_state'),2);
+  f.state.tables.original_inventory_search_meta=[];
+  items[0].name='NO META';
+  t.mock.timers.tick(300_001);
+  assert.ok((await catalog()).some(it=>it.name==='NO META'));
+  assert.equal(reads('original_inventory_catalog'),9);
+  assert.equal(reads('material_planning_state'),3);
+});
+
+test('empty silo, grind and pallet lists do not load catalog data', async () => {
+  const f=fixture();
+  f.state.tables.original_inventory_silos=[];
+  f.state.tables.original_inventory_grind_tasks=[];
+  for (const action of ['getOriginalInventorySilosConfig','getOriginalInventoryGrindTasks','getOriginalInventoryPalletSets']) {
+    assert.deepEqual(await f.app(action),[]);
+  }
+  assert.ok(!f.state.operations.some(op=>op.table==='original_inventory_catalog'||op.table==='original_inventory_search_meta'));
+});
 
 test('the explicit register joins every index format, preserves source IDs and does not mutate stored stock', async () => {
   const f = fixture();

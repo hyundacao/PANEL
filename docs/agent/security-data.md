@@ -32,6 +32,8 @@
 
 ## SQL I Wdrozenie
 
+- Koszt diagnostyki: Log Query (skan logow) != PostgREST egress (wyslane dane). Do egress najpierw uzyj ponizszych sum SQL z licznika. Nie ponawiaj szerokich skanow Logs Explorer; do konkretnego bledu zawez projekt, przedzial minut i sciezke.
+
 - Pomiar egress: [licznik](<../../src/lib/supabase/trafficMeter.ts>), [doba 01.12 i raport godzinowy](<../diagnostyka-transferu-20261201.md>), [poprzedni pomiar](<../diagnostyka-transferu-20261130.md>). Tylko odpowiedzi serwerowego Data API; odrebne prefiksy, bez zmian danych biznesowych.
 
 - Wejscie: [supabase/CZYTAJ_NAJPIERW](<../../supabase/CZYTAJ_NAJPIERW.md>). Nie uruchamiaj plikow historycznych ani calej instalacji dla poprawki jednego parametru.
