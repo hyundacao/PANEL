@@ -1,10 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { channel } from 'node:diagnostics_channel';
-import { duringStocktakeMeasurement } from './trafficWindow.mjs';
+import { measurementHour } from './trafficWindow.mjs';
 
-// One stocktake only, 06:00-08:00 Europe/Warsaw. Do not enable on preview or localhost.
-export const trafficWindow = (now = Date.now(), env = process.env.VERCEL_ENV) =>
-  env === 'production' && duringStocktakeMeasurement(now);
+export const trafficHour = (now = Date.now(), env = process.env.VERCEL_ENV) =>
+  env === 'production' ? measurementHour(now) : -1;
+export const trafficWindow = () => trafficHour() >= 0;
 
 const scope = new AsyncLocalStorage<string>();
 const other = 'inne-lub-nieustalone';
@@ -42,8 +42,8 @@ export function trafficOperation(url: URL) {
   }
   if (table === 'original_inventory_catalog') return 'kartoteki';
   if (table === 'original_inventory_erp_snapshots') return 'stany-erp';
-  if (table === 'rpc/get_original_inventory_search_candidates' ||
-      table === 'rpc/get_original_inventory_search_source') return 'podpowiedzi';
+  if (table === 'rpc/get_original_inventory_search_candidates') return 'podpowiedzi';
+  if (table === 'rpc/get_original_inventory_search_source') return 'zrodlo-podpowiedzi';
   if (table === 'rpc/get_original_inventory_validation_register') return 'walidacja-indeksow';
   if (table === 'material_planning_state') {
     if (url.searchParams.get('id') === 'eq.original-inventory-catalog-register') return 'rejestr-kartotek';
@@ -98,19 +98,32 @@ function observeTransport() {
   };
 }
 type Options = {
-  origin: string; enabled: () => boolean; fetch: typeof fetch;
-  after: (fn: () => Promise<void>) => void; save: (snapshot: Snapshot) => Promise<void>;
+  origin: string; hour: () => number; fetch: typeof fetch;
+  after: (fn: () => Promise<void>) => void; save: (snapshot: Snapshot, hour: number) => Promise<void>;
   wait: () => Promise<void>; warn: () => void;
 };
 
-// One cumulative row per runtime instance. Serialize writes: an older snapshot must
-// never replace a newer one. Upserting the same snapshot on retry is idempotent.
 export function createTrafficMeter(options: Options): typeof fetch {
+  const writing = new AsyncLocalStorage<boolean>();
+  const buckets = new Map<number, typeof fetch>();
+  return (input, init) => {
+    const hour = options.hour();
+    if (hour < 0 || writing.getStore()) return options.fetch(input, init);
+    let run = buckets.get(hour);
+    if (!run) {
+      run = createHourlyMeter(options, hour, writing);
+      buckets.set(hour, run);
+    }
+    return run(input, init);
+  };
+}
+
+// A late body or retry belongs to the hour in which its call started, even after midnight.
+function createHourlyMeter(options: Options, hour: number, writing: AsyncLocalStorage<boolean>): typeof fetch {
   const counters: Snapshot = {};
   let revision = 0;
   let stored = 0;
   let pending: Promise<void> | undefined;
-  const writing = new AsyncLocalStorage<boolean>();
   const flush = async () => {
     const target = revision;
     while (stored < target) {
@@ -119,8 +132,8 @@ export function createTrafficMeter(options: Options): typeof fetch {
           await options.wait();
           const version = revision;
           const snapshot = structuredClone(counters);
-          try { await writing.run(true, options.save, snapshot); }
-          catch { await writing.run(true, options.save, snapshot); }
+          try { await writing.run(true, options.save, snapshot, hour); }
+          catch { await writing.run(true, options.save, snapshot, hour); }
           stored = version;
         })().finally(() => { pending = undefined; });
       }
@@ -128,7 +141,6 @@ export function createTrafficMeter(options: Options): typeof fetch {
     }
   };
   return async (input, init) => {
-    if (!options.enabled() || writing.getStore()) return options.fetch(input, init);
     const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
     if (url.origin !== options.origin || !url.pathname.startsWith('/rest/v1/')) return options.fetch(input, init);
     const key = (scope.getStore() ?? other) + '/' + trafficOperation(url);

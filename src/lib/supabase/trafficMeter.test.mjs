@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { gzipSync } from 'node:zlib';
 import test from 'node:test';
-import { createTrafficMeter, trafficOperation, trafficSource, trafficWindow, withTrafficSource } from './trafficMeter.ts';
+import { createTrafficMeter, trafficOperation, trafficSource, trafficHour, withTrafficSource } from './trafficMeter.ts';
 
 const origin = 'https://db.example.test';
 const api = 'https://app.example.test';
@@ -13,17 +13,23 @@ const req = (path, ref, hint) => new Request(api + path, { headers: {
 } });
 function setup(fetch, extra = {}) {
   const callbacks = [], writes = [];
-  const run = createTrafficMeter({ origin, enabled: () => true, fetch,
+  const run = createTrafficMeter({ origin, hour: () => 6, fetch,
     after: fn => callbacks.push(fn), save: async data => { writes.push(data); },
     wait: async () => {}, warn: () => {}, ...extra });
   return { run, writes, flush: () => Promise.all(callbacks.splice(0).map(fn => fn())) };
 }
-test('only production on the specified Warsaw morning', () => {
-  for (const [time, expected] of [['04:59:59', false], ['05:00:00', true], ['06:59:59', true], ['07:00:00', false]]) {
-    const ms = Date.parse('2026-11-30T' + time + 'Z');
-    assert.equal(trafficWindow(ms, 'production'), expected);
-    assert.equal(trafficWindow(ms, 'preview'), false);
+test('one full Warsaw day: inclusive start, exclusive end, production only', () => {
+  const start = Date.parse('2026-11-30T23:00:00Z');
+  assert.equal(trafficHour(start - 1, 'production'), -1);
+  for (let h = 0; h < 24; h++) {
+    for (const ms of [start + h * 3600000, start + (h + 1) * 3600000 - 1]) {
+      assert.equal(trafficHour(ms, 'production'), h);
+      assert.equal(trafficHour(ms, 'preview'), -1);
+      assert.equal(trafficHour(ms, 'development'), -1);
+    }
   }
+  assert.equal(trafficHour(Date.parse('2026-12-01T23:00:00Z'), 'production'), -1);
+  assert.equal(trafficHour(start + 7 * 86400000, 'production'), -1);
 });
 test('allowlisted screen names distinguish work queues and inventory even on shared APIs', () => {
   const path = '/api/przygotowanie-produkcji';
@@ -35,12 +41,20 @@ test('allowlisted screen names distinguish work queues and inventory even on sha
   assert.equal(trafficSource(req('/api/app', 'https://other.test/planowanie-zapotrzebowania?view=spis')), 'inne-lub-nieustalone');
   assert.equal(trafficOperation(new URL(origin + '/rest/v1/original_inventory_entries?at=gte.1&at=lt.2')), 'spis-zakres-dzienny');
   assert.equal(trafficOperation(new URL(origin + '/rest/v1/original_inventory_entries?at=gte.1')), 'spis-zakres-otwarty');
+  for (const [path, expected] of [
+    ['original_inventory_catalog', 'kartoteki'],
+    ['material_planning_state?id=eq.original-inventory-catalog-register', 'rejestr-kartotek'],
+    ['material_planning_state?id=eq.main', 'stan-planowania'],
+    ['rpc/get_original_inventory_search_candidates', 'podpowiedzi'],
+    ['rpc/get_original_inventory_search_source', 'zrodlo-podpowiedzi'],
+    ['przygotowanie_produkcji_tasks', 'zadania']
+  ]) assert.equal(trafficOperation(new URL(origin + '/rest/v1/' + path)), expected);
 });
 test('concurrent API calls retain their own screen, emit no business identifiers and merge writes', async t => {
   const previousEnv = process.env.VERCEL_ENV;
   process.env.VERCEL_ENV = 'production';
   t.after(() => { if (previousEnv === undefined) delete process.env.VERCEL_ENV; else process.env.VERCEL_ENV = previousEnv; });
-  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-30T05:12:00Z') });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-01T05:12:00Z') });
   const m = setup(async () => new Response('1234', { headers: { 'Content-Length': '4' } }));
   await Promise.all(['plan', 'work-plan-preparation'].map(view =>
     withTrafficSource(req('/api/przygotowanie-produkcji', undefined, view), async () => {
@@ -88,7 +102,7 @@ test('real loopback HTTP: chunked gzip is counted before decompression when supp
 });
 test('no measurement outside scope; preserve errors and count HEAD without a body', async () => {
   const original = new Response(null, { headers: { 'content-length': '999' } });
-  const disabled = setup(async () => original, { enabled: () => false });
+  const disabled = setup(async () => original, { hour: () => -1 });
   assert.equal(await disabled.run(url), original);
   await disabled.flush(); assert.deepEqual(disabled.writes, []);
   const enabled = setup(async () => original);
@@ -112,4 +126,30 @@ test('snapshot retries are idempotent and never measure their own persistence', 
   assert.equal(seen.length, 2);
   assert.deepEqual(seen[0], seen[1]);
   assert.equal(Object.keys(seen[1]).length, 1);
+});
+
+test('hourly snapshots sum once across hour and midnight boundaries, including deferred persistence', async () => {
+  let hour = 22;
+  const persisted = new Map();
+  const m = setup(async (_input, init) => init?.method === 'POST' ? new Response(null, {status: 204})
+    : new Response('hello', {headers: {'content-length': '5'}}), {
+    hour: () => hour, save: async (snapshot, started) => {
+      await m.run(origin + '/rest/v1/material_planning_state', {method: 'POST'});
+      persisted.set(started, snapshot);
+    }
+  });
+  await m.run(url); await m.flush();
+  await m.run(url);
+  hour = 23;
+  await m.run(url);
+  await m.flush();
+  await m.run(url);
+  hour = -1;
+  await m.run(url); await m.flush();
+  assert.deepEqual([...persisted.keys()].sort(), [22, 23]);
+  for (const snapshot of persisted.values()) {
+    assert.deepEqual(Object.keys(snapshot), ['inne-lub-nieustalone/zadania']);
+    assert.equal(Object.values(snapshot)[0].bodyBytes, 10);
+    assert.equal(Object.values(snapshot)[0].responses, 2);
+  }
 });
