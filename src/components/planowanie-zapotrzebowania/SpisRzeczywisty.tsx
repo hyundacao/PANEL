@@ -22,6 +22,8 @@ import {
   addOriginalInventory,
   getCatalog,
   getOriginalInventory,
+  getOriginalInventoryReportHistory,
+  getOriginalInventoryReportOptions,
   getOriginalInventoryCatalog,
   getOriginalInventoryCatalogRestrictions,
   getOriginalInventoryCatalogFromErp,
@@ -295,18 +297,6 @@ const getLocalDateValue = (date = new Date()) => {
   return `${year}-${month}-${day}`;
 };
 
-const getPreviousDateKeys = (dateKey: string, days: number) => {
-  const [year, month, day] = dateKey.split('-').map(Number);
-  if (!year || !month || !day) return [];
-  const baseDate = new Date(year, month - 1, day);
-  if (Number.isNaN(baseDate.getTime())) return [];
-
-  return Array.from({ length: days }, (_, index) => {
-    const value = new Date(baseDate);
-    value.setDate(baseDate.getDate() - index - 1);
-    return getLocalDateValue(value);
-  });
-};
 
 const buildEntryTimestamp = (dateKey: string) => {
   if (!dateKey) return undefined;
@@ -1034,12 +1024,14 @@ export default function SpisRzeczywisty() {
     () => warehouses.filter((warehouse) => isOriginalInventoryWarehouseVisible(warehouse.name)),
     [warehouses]
   );
-  const inventoryHistoryRequired = activeTab === 'raporty';
-  const { data: entries = [], isLoading } = useQuery({
-    queryKey: getOriginalInventorySpisEntriesQueryKey(
-      inventoryHistoryRequired ? 'history' : spisDate
-    ),
-    queryFn: () => getOriginalInventory(inventoryHistoryRequired ? undefined : spisDate),
+  // Only dates near the retention cutoff need a different cache entry in reports.
+  const cutoffMargin = new Date();
+  cutoffMargin.setUTCMonth(cutoffMargin.getUTCMonth() - 2);
+  cutoffMargin.setUTCDate(cutoffMargin.getUTCDate() + 2);
+  const retainedOnly = activeTab === 'raporty' && spisDate <= cutoffMargin.toISOString().slice(0, 10);
+  const { data: entries = [], isLoading, isError: isInventoryDayError } = useQuery({
+    queryKey: getOriginalInventorySpisEntriesQueryKey(retainedOnly ? 'retained:' + spisDate : spisDate),
+    queryFn: () => getOriginalInventory(spisDate, retainedOnly),
     enabled: Boolean(spisDate) && activeTab !== 'kartoteki'
   });
   const { data: erpCatalogState = { items: [], sourceUnavailable: false }, error: catalogError } = useQuery({
@@ -1078,7 +1070,7 @@ export default function SpisRzeczywisty() {
   });
   const blockedCatalogNames = useMemo(() => new Set((catalogRestrictions?.blockedNames ?? []).map(normalizeCatalogNameKey)), [catalogRestrictions]);
   const blockedCatalogIds = useMemo(() => new Set(catalogRestrictions?.blockedCatalogIds ?? []), [catalogRestrictions]);
-  const { data: siloConfigs = [] } = useQuery({
+  const { data: siloConfigs = [], isLoading: isSiloConfigLoading, isError: isSiloConfigError } = useQuery({
     queryKey: ['original-inventory-silos-config'],
     queryFn: getOriginalInventorySilosConfig
   });
@@ -1094,7 +1086,7 @@ export default function SpisRzeczywisty() {
     staleTime: 30_000,
     retry: false
   });
-  const { data: siloEntries = [] } = useQuery({
+  const { data: siloEntries = [], isLoading: isSiloDayLoading, isError: isSiloDayError } = useQuery({
     queryKey: ['original-inventory-silo-entries', spisDate],
     queryFn: () => getOriginalInventorySiloEntries(spisDate),
     enabled: Boolean(spisDate)
@@ -2442,65 +2434,26 @@ export default function SpisRzeczywisty() {
       return exportCatalogCollator.compare(a.unit.trim(), b.unit.trim());
     });
   }, [dailySummary, erpSnapshotMap, showReportUncountedItems]);
-  const inventoryHistoryByMaterial = useMemo(() => {
-    if (!spisDate) return new Map<string, Array<{ dateKey: string; name: string; unit: string; qty: number }>>();
-    const grouped = new Map<
-      string,
-      Map<string, { dateKey: string; name: string; unit: string; qty: number }>
-    >();
-    entriesWithCurrentSiloMaterial.forEach((entry) => {
-      if (dailyReportExcludePatterns.some((pattern) => pattern.test(entry.name))) return;
-      const dateKey = getEntryDateKey(entry.at);
-      if (dateKey > spisDate) return;
-      const materialKey = normalizeCatalogNameKey(entry.name);
-      let datesMap = grouped.get(materialKey);
-      if (!datesMap) {
-        datesMap = new Map();
-        grouped.set(materialKey, datesMap);
-      }
-      const current = datesMap.get(dateKey);
-      if (current) {
-        current.qty += entry.qty;
-        if (!current.unit && entry.unit) {
-          current.unit = entry.unit;
-        }
-        return;
-      }
-      datesMap.set(dateKey, {
-        dateKey,
-        name: entry.name,
-        unit: entry.unit,
-        qty: entry.qty
-      });
-    });
-    const result = new Map<string, Array<{ dateKey: string; name: string; unit: string; qty: number }>>();
-    grouped.forEach((datesMap, materialKey) => {
-      result.set(
-        materialKey,
-        [...datesMap.values()].sort((a, b) => b.dateKey.localeCompare(a.dateKey))
-      );
-    });
-    return result;
-  }, [entriesWithCurrentSiloMaterial, spisDate]);
-  const reportPreviousSnapshotDates = useMemo(() => {
-    const dates = new Set<string>();
-    const allowedDates = new Set(getPreviousDateKeys(spisDate, REPORT_HISTORY_DAYS_TWO_MONTHS));
-    reportSourceEntries.forEach((entry) => {
-      (inventoryHistoryByMaterial.get(entry.key) ?? [])
-        .filter((point) => allowedDates.has(point.dateKey))
-        .forEach((point) => dates.add(point.dateKey));
-    });
-    return [...dates].sort((a, b) => b.localeCompare(a));
-  }, [inventoryHistoryByMaterial, reportSourceEntries, spisDate]);
-  const reportHistoryDates = useMemo(
-    () => reportPreviousSnapshotDates.slice(0, REPORT_HISTORY_DAYS_SHORT),
-    [reportPreviousSnapshotDates]
-  );
-  const reportHistoryDatesTwoMonths = useMemo(
-    () => reportPreviousSnapshotDates.slice(0, REPORT_HISTORY_DAYS_TWO_MONTHS),
-    [reportPreviousSnapshotDates]
-  );
-  const reportHistoryDatesForExport = reportHistoryDatesTwoMonths;
+  const reportHistoryScope = useMemo(() => ({
+    dateKey: spisDate, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    keys: [...new Set(reportSourceEntries.map(entry => entry.key))].sort(),
+    siloNames: [...siloMaterialNameByConfigId], siloEntryIds: [...siloConfigIdByGeneratedEntryId]
+  }), [spisDate, reportSourceEntries, siloMaterialNameByConfigId, siloConfigIdByGeneratedEntryId]);
+  const { data: inventoryHistory, isLoading: isInventoryHistoryLoading, isError: isInventoryHistoryError } = useQuery({
+    queryKey: ['spis-oryginalow', 'report-comparisons', reportHistoryScope],
+    queryFn: ({ signal }) => getOriginalInventoryReportHistory(reportHistoryScope, REPORT_HISTORY_DAYS_SHORT, signal),
+    enabled: activeTab === 'raporty' && Boolean(spisDate) && reportHistoryScope.keys.length > 0
+      && !isLoading && !isInventoryDayError && !isSiloConfigLoading && !isSiloDayLoading
+      && (!showReportUncountedItems || (!isErpSnapshotLoading && !isGrindTasksLoading))
+  });
+  const inventoryHistoryByMaterial = useMemo(() => new Map(inventoryHistory?.totals), [inventoryHistory]);
+  const reportHistoryDates = useMemo(() => inventoryHistory?.dates ?? [], [inventoryHistory]);
+  const { data: reportHistoryOptions = [] } = useQuery({
+    queryKey: ['spis-oryginalow', 'report-material-names'],
+    queryFn: ({ signal }) => getOriginalInventoryReportOptions(signal),
+    enabled: activeTab === 'raporty' && showReportSuggestions && Boolean(reportQuery.trim()),
+    staleTime: 5 * 60_000
+  });
   const {
     data: historicalErpSnapshotState = {
       items: [] as OriginalInventoryErpSnapshotEntry[],
@@ -2659,7 +2612,7 @@ export default function SpisRzeczywisty() {
       const option = ensureOption(row.name, row.unit);
       if (option) option.inReport = true;
     });
-    entries.forEach((entry) => {
+    [...entries, ...reportHistoryOptions].forEach((entry) => {
       const option = ensureOption(entry.name, entry.unit);
       if (option) option.hasHistory = true;
     });
@@ -2684,7 +2637,7 @@ export default function SpisRzeczywisty() {
         if (a.hasHistory !== b.hasHistory) return a.hasHistory ? -1 : 1;
         return collator.compare(a.name, b.name);
       });
-  }, [catalog, entries, erpCatalogItems, erpSnapshotEntries, reportRows]);
+  }, [catalog, entries, erpCatalogItems, erpSnapshotEntries, reportRows, reportHistoryOptions]);
   const selectedReportOption = useMemo(() => {
     const normalizedQuery = normalizeCatalogNameKey(reportQuery);
     const rawQuery = reportQuery.trim().toLowerCase();
@@ -2735,15 +2688,18 @@ export default function SpisRzeczywisty() {
       .slice(0, 8);
   }, [reportOptions, reportQuery]);
 
-  const isReportDataLoading = isLoading || isErpSnapshotLoading || isGrindTasksLoading;
-  const isReportDataError = isErpSnapshotError || isGrindTasksError;
+  const isReportDataLoading = isLoading || isErpSnapshotLoading || isGrindTasksLoading
+    || isSiloConfigLoading || isSiloDayLoading || isInventoryHistoryLoading;
+  const isReportDataError = isErpSnapshotError || isGrindTasksError || isInventoryDayError
+    || isSiloConfigError || isSiloDayError || isInventoryHistoryError;
   const handleExportDaily = async () => {
     if (!spisDate || reportSourceEntries.length === 0 || reportExportInFlightRef.current
       || isReportDataLoading || isReportDataError || reportErpSnapshotMigrationRequired) return;
     reportExportInFlightRef.current = true;
     setIsExportingReport(true);
     try {
-      // Keep the wide ERP history out of the screen query and release it after export.
+      const wide = await getOriginalInventoryReportHistory(reportHistoryScope, REPORT_HISTORY_DAYS_TWO_MONTHS);
+      const reportHistoryDatesForExport = wide.dates;
       const exportHistory = reportHistoryDatesForExport.length > 0
         ? await queryClient.fetchQuery({
             queryKey: ['spis-oryginalow-erp-snapshot-history', reportHistoryDatesForExport],
@@ -2759,7 +2715,7 @@ export default function SpisRzeczywisty() {
       if (exportHistory.migrationRequired) throw new Error(ERP_SNAPSHOT_MIGRATION_REQUIRED);
       const reportRowsForExport = buildOriginalInventoryReportRows({
         sourceEntries: reportSourceEntries,
-        inventoryHistoryByMaterial,
+        inventoryHistoryByMaterial: new Map(wide.totals),
         historyDates: reportHistoryDatesForExport,
         erpHistory: buildOriginalInventoryReportErpHistory(
           [...effectiveErpSnapshotEntries, ...exportHistory.items], normalizeCatalogNameKey
@@ -4662,6 +4618,8 @@ export default function SpisRzeczywisty() {
             <p className="text-xs text-dim">Dla detali w sztukach kolumna „dysp.” uwzględnia pozycje z koszyka mielenia. Oryginalny import ERP pozostaje bez zmian.</p>
             {isGrindTasksError ? (
               <p className="text-sm text-danger">Nie udało się pobrać rezerwacji mielenia. Odśwież raport przed sprawdzeniem dostępności ERP.</p>
+            ) : isInventoryDayError || isInventoryHistoryError || isSiloConfigError || isSiloDayError ? (
+              <p className="text-sm text-danger">Nie udało się pobrać danych spisu. Odśwież raport.</p>
             ) : isErpSnapshotError || isHistoricalErpSnapshotError ? (
               <p className="text-sm text-danger">Nie udalo sie pobrac stanow ERP. Odswiez raport przed porownaniem.</p>
             ) : isReportDataLoading || isHistoricalErpSnapshotLoading ? (

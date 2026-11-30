@@ -40,6 +40,8 @@ test('allowlisted screen names distinguish work queues and inventory even on sha
   assert.equal(trafficSource(req('/api/app', api + '/planowanie-zapotrzebowania?view=spis')), 'spis');
   assert.equal(trafficSource(req('/api/app', 'https://other.test/planowanie-zapotrzebowania?view=spis')), 'inne-lub-nieustalone');
   assert.equal(trafficOperation(new URL(origin + '/rest/v1/original_inventory_entries?at=gte.1&at=lt.2')), 'spis-zakres-dzienny');
+  assert.equal(trafficOperation(new URL(origin + '/rest/v1/original_inventory_entries?select=at,id,source_id,name,unit,qty')), 'raport-historia-spisu');
+  assert.equal(trafficOperation(new URL(origin + '/rest/v1/original_inventory_entries?select=name,unit')), 'raport-nazwy-spisu');
   assert.equal(trafficOperation(new URL(origin + '/rest/v1/original_inventory_entries?at=gte.1')), 'spis-zakres-otwarty');
   for (const [path, expected] of [
     ['original_inventory_catalog', 'kartoteki'],

@@ -627,8 +627,16 @@ export const updateOriginalInventoryPalletSet = async (payload: {
 export const removeOriginalInventoryPalletSet = async (batchId: string): Promise<void> =>
   appRequest('removeOriginalInventoryPalletSet', { batchId });
 
-export const getOriginalInventory = async (dateKey?: string): Promise<OriginalInventoryEntry[]> =>
-  appRequest('getOriginalInventory', { dateKey, catalogRefreshToken: originalInventoryCatalogRefreshToken });
+export const getOriginalInventory = async (dateKey?: string, retainedOnly = false): Promise<OriginalInventoryEntry[]> =>
+  appRequest('getOriginalInventory', { dateKey, retainedOnly, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, catalogRefreshToken: originalInventoryCatalogRefreshToken });
+
+export const getOriginalInventoryReportHistory = (
+  scope: import('../utils/originalInventoryReadWindow').ReportHistoryScope, limit: 4 | 60, signal?: AbortSignal
+): Promise<import('../utils/originalInventoryReadWindow').InventoryComparisons> =>
+  appRequest('getOriginalInventoryReportHistory', { ...scope, limit }, signal);
+
+export const getOriginalInventoryReportOptions = (signal?: AbortSignal): Promise<{ name: string; unit: string }[]> =>
+  appRequest('getOriginalInventoryReportOptions', {}, signal);
 
 let originalInventoryCatalogRefreshToken: string | undefined;
 

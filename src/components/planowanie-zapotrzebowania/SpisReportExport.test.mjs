@@ -55,8 +55,12 @@ const createExport = ({ dates = dateKeys, loadHistory, busy = false, loading = f
     module: { exports: {} }, require, Blob,
     normalizeOriginalInventoryName, buildOriginalInventoryReportErpHistory, buildOriginalInventoryReportRows,
     spisDate: '2026-11-17', reportSourceEntries: [{ key: 'karton', name: 'KARTON', unit: 'szt.', qty: 200 }],
-    inventoryHistoryByMaterial: new Map([['karton', dates.map(dateKey => ({ dateKey, qty: 150 }))]]),
-    reportHistoryDatesForExport: dates,
+    inventoryHistoryByMaterial: new Map(),
+    reportHistoryScope: { dateKey: '2026-11-17' }, REPORT_HISTORY_DAYS_TWO_MONTHS: 60,
+    getOriginalInventoryReportHistory: async (_scope, limit) => {
+      assert.equal(limit, 60);
+      return { dates, totals: [['karton', dates.map(dateKey => ({ dateKey, qty: 150 }))]] };
+    },
     effectiveErpSnapshotEntries: snapshots(['2026-11-17']),
     erpSnapshotMap: new Map([['karton', { realQty: 170, availableQty: 160 }]]),
     currentErpSnapshotMeta: { importedAt: '2026-11-17T08:00:00Z' },
@@ -175,6 +179,7 @@ test('a second click cannot start another export while history is still loading'
   const { run, calls } = createExport({ loadHistory: () => waiting });
   const first = run();
   await run();
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls.dates.length, 1);
   assert.equal(calls.downloads.length, 0);
   assert.deepEqual(calls.states, [true]);
@@ -218,6 +223,16 @@ test('unloaded or failed current data cannot be exported as missing ERP', async 
     assert.equal(calls.downloads.length, 0);
     assert.deepEqual(calls.states, []);
   }
+});
+
+test('inventory history failure does not export a partial file', async () => {
+  const { run, calls, context, ref } = createExport();
+  context.getOriginalInventoryReportHistory = async () => { throw new Error('NETWORK_ERROR'); };
+  await run();
+  assert.equal(calls.downloads.length, 0);
+  assert.equal(calls.dates.length, 0);
+  assert.equal(calls.toasts[0].tone, 'error');
+  assert.equal(ref.current, false);
 });
 
 test('ERP history sums warehouses once and does not mutate imported stock', () => {

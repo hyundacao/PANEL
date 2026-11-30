@@ -20,7 +20,7 @@
 - Glowny endpoint GET/POST obsluguje sesje i akcje zadan; osobiste zadania i podglad maja osobne endpointy. Nie przenos ich do `api/app` bez potrzeby.
 - Zadania osobiste: [polling](<../../src/components/production-preparation/personalTasksPolling.ts>) co 30 s tylko na widocznej karcie; po powrocie odczyt bez nakladania zapytan.
 - Tabele: `przygotowanie_produkcji_sessions`, `przygotowanie_produkcji_tasks`, `przygotowanie_produkcji_history`. [SQL 06](<../../supabase/06_przygotowanie_produkcji.sql>).
-- Reguly dzienne, historia wykonania i zadania cykliczne to rozne rzeczy. Reset dnia nie moze usuwac historii ani wylaczac cyklicznych.
+- `ensureRecurringTaskInstances`: otwarcie sprawdza samo `task_key`; pelny rekord tylko do synchronizacji zmienionej definicji. Reset dnia nie usuwa historii ani cyklicznych.
 - Kolejki: `productionWorkQueueForTeam` daje pierwszenstwo otwartym zadaniom dodatkowym; wykonane zostaja na koncu. `processTasksByEngineer` korzysta z tej samej kolejnosci. To uklad widoku, nie zmiana dat, uprawnien ani zapisu zadan.
 - Podglad -> `productionTaskReference` -> `material_planning_state`: wspolna biblioteka i opublikowane projekcje planow uzytkownikow. To rzeczywista zaleznosc od [planowania](<planning.md>), nie niezalezna kopia technologii.
 - Zmiany przypisan technologii/haly w planowaniu sprawdz takze w `reference API`; zmiany komentarzy sprawdz w [uprawnieniach](<security-data.md>).

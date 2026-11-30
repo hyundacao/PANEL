@@ -1002,11 +1002,11 @@ const ensureRecurringTaskInstances = async (
   const taskKeys = dueTasks.map((task) => recurringTaskInstanceId(task.id, planDate));
   const { data: existingRows, error: existingError } = await supabaseAdmin
     .from('przygotowanie_produkcji_tasks')
-    .select('*')
+    .select(syncExisting ? '*' : 'task_key')
     .eq('session_id', sessionId)
     .in('task_key', taskKeys);
   if (existingError) throw existingError;
-  const existingByKey = new Map((existingRows ?? []).map((row) => [String(row.task_key), row]));
+  const existingByKey = new Map<string, Record<string, unknown>>((existingRows ?? []).map((row) => [String(row.task_key), row]));
   let changed = false;
 
   for (const [index, definition] of dueTasks.entries()) {

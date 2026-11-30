@@ -36,6 +36,9 @@ export function withTrafficSource<T extends Request, R>(request: T, handler: (re
 export function trafficOperation(url: URL) {
   const table = url.pathname.slice('/rest/v1/'.length);
   if (table === 'original_inventory_entries') {
+    const projection = url.searchParams.get('select');
+    if (projection === 'at,id,source_id,name,unit,qty' || projection === 'at') return 'raport-historia-spisu';
+    if (projection === 'name,unit') return 'raport-nazwy-spisu';
     const dates = url.searchParams.getAll('at');
     return dates.some(x => x.startsWith('lt.')) ? 'spis-zakres-dzienny'
       : dates.some(x => x.startsWith('gte.')) ? 'spis-zakres-otwarty' : 'spis-inne-wpisy';

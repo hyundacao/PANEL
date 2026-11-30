@@ -21,7 +21,9 @@ import {
 } from '@/lib/auth/access';
 import { clearSessionCookie, getAuthenticatedUser } from '@/lib/auth/session';
 import { normalizeOriginalInventoryCatalogIdentityKey } from '@/lib/utils/originalInventoryCatalog';
-import { normalizeOriginalInventoryNameKey } from '@/lib/utils/originalInventoryName';
+import { normalizeOriginalInventoryName, normalizeOriginalInventoryNameKey } from '@/lib/utils/originalInventoryName';
+import { inventoryCalendar, readInventoryComparisons, type ReportHistoryScope } from '@/lib/utils/originalInventoryReadWindow';
+import { normalizeOriginalInventorySearchText } from '@/lib/utils/originalInventorySpisSearch';
 import { buildOriginalInventoryNameResolver, findOriginalInventoryCatalogMaterial } from '@/lib/utils/originalInventoryErpMatch';
 import { splitGrindingQuantity } from '@/lib/utils/originalInventoryGrinding';
 import { matchRegrindCatalogErpStocks } from '@/lib/utils/regrindCatalogErp';
@@ -1120,6 +1122,8 @@ const ensureActionAccess = (action: string, user: AppUser, payload: any) => {
     case 'setDryerMaterial':
       requireTabWriteAccess(user, 'PRZEMIALY', ['suszarki']);
       return;
+    case 'getOriginalInventoryReportHistory':
+    case 'getOriginalInventoryReportOptions':
     case 'getOriginalInventory':
       requireOriginalInventoryReadAccess(user);
       return;
@@ -6860,6 +6864,50 @@ const handleAction = async (action: string, payload: any, currentUser: AppUser) 
       if (error) throw error;
       return (data ?? []).map(mapSparePartHistory);
     }
+    case 'getOriginalInventoryReportOptions': {
+      const cutoff = new Date();
+      cutoff.setMonth(cutoff.getMonth() - 2);
+      const options = new Map<string, { name: string; unit: string }>();
+      for (let offset = 0; ; offset += 1000) {
+        const { data, error } = await supabaseAdmin.from('original_inventory_entries')
+          .select('name,unit').gte('at', cutoff.toISOString())
+          .order('at', { ascending: false }).order('id').range(offset, offset + 999);
+        if (error) throw error;
+        for (const row of data ?? []) {
+          const key = JSON.stringify([row.name, row.unit]);
+          if (!options.has(key)) options.set(key, row);
+        }
+        if ((data?.length ?? 0) < 1000) break;
+      }
+      return withCurrentInventoryNames([...options.values()]);
+    }
+    case 'getOriginalInventoryReportHistory': {
+      const scope = payload as ReportHistoryScope;
+      const isPair = (x: unknown) => Array.isArray(x) && x.length === 2 && x.every(v => typeof v === 'string');
+      if (!scope || typeof scope.timeZone !== 'string' || typeof scope.dateKey !== 'string'
+        || !Array.isArray(scope.keys) || !scope.keys.every(x => typeof x === 'string')
+        || !Array.isArray(scope.siloNames) || !scope.siloNames.every(isPair)
+        || !Array.isArray(scope.siloEntryIds) || !scope.siloEntryIds.every(isPair)
+        || (payload?.limit !== 4 && payload?.limit !== 60)) throw new Error('INVALID_REPORT_SCOPE');
+      const cutoff = new Date();
+      cutoff.setMonth(cutoff.getMonth() - 2);
+      const resolveName = buildOriginalInventoryNameResolver(await loadOriginalCatalog());
+      return readInventoryComparisons(scope, payload.limit, cutoff.toISOString(),
+        async (from, until, offset, size) => {
+          const { data, error } = await supabaseAdmin.from('original_inventory_entries')
+            .select('at,id,source_id,name,unit,qty').gte('at', from).lt('at', until)
+            .order('at', { ascending: false }).order('id').range(offset, offset + size - 1);
+          if (error) throw error;
+          return data ?? [];
+        },
+        async (from, until) => {
+          const { data, error } = await supabaseAdmin.from('original_inventory_entries')
+            .select('at').gte('at', from).lt('at', until).order('at', { ascending: false }).limit(1);
+          if (error) throw error;
+          return data?.[0]?.at ?? null;
+        },
+        name => normalizeOriginalInventorySearchText(normalizeOriginalInventoryName(name)), resolveName);
+    }
     case 'getOriginalInventory': {
       const retentionCutoff = new Date();
       retentionCutoff.setMonth(retentionCutoff.getMonth() - 2);
@@ -6869,12 +6917,12 @@ const handleAction = async (action: string, payload: any, currentUser: AppUser) 
       const requestedDateKey = /^\d{4}-\d{2}-\d{2}$/.test(String(payload?.dateKey ?? ''))
         ? String(payload.dateKey)
         : '';
-      const queryFromIso = requestedDateKey
-        ? `${addDays(requestedDateKey, -1)}T00:00:00.000Z`
-        : retentionCutoffIso;
-      const queryToIso = requestedDateKey
-        ? `${addDays(requestedDateKey, 2)}T00:00:00.000Z`
-        : '';
+      const calendar = inventoryCalendar(payload?.timeZone ?? 'Europe/Warsaw');
+      if (payload?.dateKey && !requestedDateKey) throw new Error('INVALID_INVENTORY_DATE');
+      const start = requestedDateKey ? calendar.start(requestedDateKey) : retentionCutoffIso;
+      const queryFromIso = payload?.retainedOnly && start < retentionCutoffIso ? retentionCutoffIso : start;
+      const queryToIso = requestedDateKey ? calendar.start(calendar.shift(requestedDateKey, 1)) : '';
+      if (queryToIso && queryFromIso >= queryToIso) return [];
 
       const fetchPage = async (pageIndex: number, includeCount = false) => {
         const from = pageIndex * ORIGINAL_INVENTORY_ENTRY_PAGE_SIZE;
@@ -6885,7 +6933,7 @@ const handleAction = async (action: string, payload: any, currentUser: AppUser) 
         query = query.gte('at', queryFromIso);
         if (queryToIso) query = query.lt('at', queryToIso);
         const { data, error, count } = await query
-          .order('at', { ascending: false })
+          .order('at', { ascending: false }).order('id')
           .range(from, to);
         if (error) throw error;
         return { page: data ?? [], count };
