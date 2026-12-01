@@ -43,6 +43,19 @@ const rpc = (db: SupabaseClient, name: string, args?: Record<string, unknown>, t
     const request = db.rpc(name, args);
     return typeof request.abortSignal === 'function' ? request.abortSignal(signal) : request;
   }, undefined, timeoutMs);
+export const inventoryLookupKeys = (materials: readonly { name: string; indexCode?: string | null }[], ids: readonly string[] = []) =>
+  [...new Set([...materials.map(({ name, indexCode }) => String(indexCode ?? '').trim()
+    ? 'i:' + String(indexCode).replace(/[^0-9]/g, '')
+    : 'n:' + normalizeOriginalInventorySearchText(name).replace(/[^a-z0-9]/g, '')), ...ids.map(id => 'id:' + id)])];
+
+export const readOriginalInventoryLookup = async (db: SupabaseClient, keys: string[]): Promise<OriginalInventoryCatalogEntry[] | null> => {
+  if (!keys.length) return [];
+  try {
+    const result = await rpc(db, 'get_original_inventory_lookup', { p_keys: keys, p_format: ORIGINAL_INVENTORY_SEARCH_FORMAT });
+    return !result.error && Array.isArray(result.data) ? result.data : null;
+  } catch { return null; }
+};
+
 const candidates = (db: SupabaseClient, terms: string[], onlyIndex2: boolean) =>
   rpc(db, 'get_original_inventory_search_candidates', {
     p_terms: terms, p_only_index2: onlyIndex2, p_format: ORIGINAL_INVENTORY_SEARCH_FORMAT

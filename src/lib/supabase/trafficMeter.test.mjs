@@ -47,6 +47,8 @@ test('allowlisted screen names distinguish work queues and inventory even on sha
     ['original_inventory_catalog', 'kartoteki'],
     ['material_planning_state?id=eq.original-inventory-catalog-register', 'rejestr-kartotek'],
     ['material_planning_state?id=eq.main', 'stan-planowania'],
+    ['rpc/get_original_inventory_lookup', 'kartoteki-dopasowane'],
+    ['rpc/get_original_inventory_restriction_names', 'rejestr-blokady'],
     ['rpc/get_original_inventory_search_candidates', 'podpowiedzi'],
     ['rpc/get_original_inventory_search_source', 'zrodlo-podpowiedzi'],
     ['przygotowanie_produkcji_tasks', 'zadania']

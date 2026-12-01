@@ -67,7 +67,11 @@ function fixture() {
   const db = {
     from: (table) => new Query(table),
     rpc(name, payload) {
-      state.operations.push({ rpc: name, payload, ...(name === 'get_original_inventory_search_candidates' ? { mode: 'select' } : {}) });
+      const isRead = ['get_original_inventory_search_candidates','get_original_inventory_lookup','get_original_inventory_restriction_names'].includes(name);
+      state.operations.push({ rpc: name, payload, ...(isRead ? { mode: 'select' } : {}) });
+      if (name === 'get_original_inventory_lookup' || name === 'get_original_inventory_restriction_names') {
+        return Promise.resolve({data:state[name] ?? null,error:null});
+      }
       if (name === 'get_original_inventory_validation_register') return Promise.resolve({ data: null, error: { code: 'PGRST202' } });
       if (name === 'get_original_inventory_search_candidates') {
         return Promise.resolve(state.searchProjectionError
@@ -201,6 +205,21 @@ test('expiry and concurrent readers hit only the generation, imports reload page
   assert.ok((await catalog()).some(it=>it.name==='NO META'));
   assert.equal(reads('original_inventory_catalog'),9);
   assert.equal(reads('material_planning_state'),3);
+});
+
+test('cold selection and restrictions avoid full DB reads; authoritative empty matches are not a cache miss', async () => {
+  const f=fixture();
+  const part={id:'active',name:'NOWA',previousNames:['STARA'],unit:'kg',indexCode:'M-10-X',indexCode2:'9203'};
+  f.state.get_original_inventory_lookup=[part];
+  const resolve=(name,indexCode) => f.app('resolveOriginalInventoryCatalogMaterial',{name,indexCode,unit:'kg'});
+  assert.equal((await resolve('STARA')).id,'active');
+  assert.equal((await resolve('NOWA','9203')).id,'active');
+  f.state.get_original_inventory_lookup=[];
+  assert.equal(await resolve('ABSENT'),null);
+  f.state.tables.original_inventory_search_meta.push({id:true,generation:7});
+  f.state.get_original_inventory_restriction_names={active:['NAME - 10'],blocked:['name-10','other','other'],ids:['a','b']};
+  assert.deepEqual(await f.app('getOriginalInventoryCatalogRestrictions'),{blockedNames:['other'],blockedCatalogIds:['a','b']});
+  assert.ok(!f.state.operations.some(op=>['original_inventory_catalog','material_planning_state'].includes(op.table)));
 });
 
 test('empty silo, grind and pallet lists do not load catalog data', async () => {

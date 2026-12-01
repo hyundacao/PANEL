@@ -31,7 +31,7 @@ import { syncOriginalInventoryCatalogFromSnapshot } from '@/lib/utils/originalIn
 import { applyOriginalInventoryCatalogRegister } from '@/lib/utils/originalInventoryCatalogRegister';
 import { readOriginalInventoryCatalogRegister, assertOriginalInventoryCatalogAllowed } from '@/lib/utils/originalInventoryCatalogRegisterServer';
 import { linkOriginalInventoryM10Indices } from '@/lib/utils/originalInventoryM10Indices';
-import { mapOriginalInventoryCatalogEntry, readOriginalInventorySearchCandidates, refreshOriginalInventorySearchProjection } from '@/lib/utils/originalInventorySearchProjection';
+import { inventoryLookupKeys, readOriginalInventoryLookup, mapOriginalInventoryCatalogEntry, readOriginalInventorySearchCandidates, refreshOriginalInventorySearchProjection } from '@/lib/utils/originalInventorySearchProjection';
 import { assertOriginalInventoryImportIndices } from '@/lib/utils/originalInventoryIndex';
 import {
   getOriginalInventorySpisIndex2,
@@ -2322,6 +2322,8 @@ type OriginalCatalogSnapshot = { items: OriginalInventoryCatalogEntry[]; version
 let originalCatalogCache: (OriginalCatalogSnapshot & { expiresAt: number }) | null = null;
 let originalCatalogLoad: Promise<OriginalCatalogSnapshot> | null = null;
 let originalRegisterRead: { version: number; value: ReturnType<typeof readOriginalInventoryCatalogRegister> } | null = null;
+type InventoryRestrictions = { blockedNames: string[]; blockedCatalogIds: string[] };
+let originalRestrictionsCache: { version: number; value: InventoryRestrictions } | null = null;
 let originalCatalogGeneration = 0;
 let originalSearchSourceGeneration = '';
 let originalSearchPrepareAt = 0;
@@ -2444,9 +2446,15 @@ const loadOriginalCatalog = async (): Promise<OriginalInventoryCatalogEntry[]> =
   }
 };
 
+const inventoryLookup = async (materials: readonly { name: string; indexCode?: string | null }[], ids?: readonly string[]) => {
+  if (originalCatalogCache && originalCatalogCache.expiresAt > Date.now()) return originalCatalogCache.items;
+  const items = await readOriginalInventoryLookup(supabaseAdmin, inventoryLookupKeys(materials, ids));
+  return items ?? loadOriginalCatalog();
+};
+
 const withCurrentInventoryNames = async <T extends { name: string; unit: string; indexCode?: string | null }>(items: T[]) => {
   if (!items.length) return items;
-  const resolveName = buildOriginalInventoryNameResolver(await loadOriginalCatalog());
+  const resolveName = buildOriginalInventoryNameResolver(await inventoryLookup(items));
   return items.map((item) => ({ ...item, name: resolveName(item) }));
 };
 
@@ -2515,6 +2523,7 @@ const invalidateOriginalCatalogCache = () => {
   originalCatalogLoad = null;
   originalCatalogCache = null;
   originalRegisterRead = null;
+  originalRestrictionsCache = null;
   originalCatalogSpisSearchSource = null;
   originalCatalogSpisSearchItems = [];
   originalCatalogSpisSearchResults.clear();
@@ -6891,14 +6900,14 @@ const handleAction = async (action: string, payload: any, currentUser: AppUser) 
         || (payload?.limit !== 4 && payload?.limit !== 60)) throw new Error('INVALID_REPORT_SCOPE');
       const cutoff = new Date();
       cutoff.setMonth(cutoff.getMonth() - 2);
-      const resolveName = buildOriginalInventoryNameResolver(await loadOriginalCatalog());
+      const resolveName = payload.limit === 60 ? buildOriginalInventoryNameResolver(await loadOriginalCatalog()) : null;
       return readInventoryComparisons(scope, payload.limit, cutoff.toISOString(),
         async (from, until, offset, size) => {
           const { data, error } = await supabaseAdmin.from('original_inventory_entries')
             .select('at,id,source_id,name,unit,qty').gte('at', from).lt('at', until)
             .order('at', { ascending: false }).order('id').range(offset, offset + size - 1);
           if (error) throw error;
-          return data ?? [];
+          return resolveName ? data ?? [] : withCurrentInventoryNames(data ?? []);
         },
         async (from, until) => {
           const { data, error } = await supabaseAdmin.from('original_inventory_entries')
@@ -6906,7 +6915,7 @@ const handleAction = async (action: string, payload: any, currentUser: AppUser) 
           if (error) throw error;
           return data?.[0]?.at ?? null;
         },
-        name => normalizeOriginalInventorySearchText(normalizeOriginalInventoryName(name)), resolveName);
+        name => normalizeOriginalInventorySearchText(normalizeOriginalInventoryName(name)), resolveName ?? (row => row.name));
     }
     case 'getOriginalInventory': {
       const retentionCutoff = new Date();
@@ -6976,7 +6985,8 @@ const handleAction = async (action: string, payload: any, currentUser: AppUser) 
       const unit = String(payload?.unit ?? '').trim();
       if (!name || !unit) return null;
       const indexCode = String(payload?.indexCode ?? '').trim();
-      return findOriginalInventoryCatalogMaterial(await loadOriginalCatalog(), { name, unit, indexCode });
+      const material = { name, unit, indexCode };
+      return findOriginalInventoryCatalogMaterial(await inventoryLookup([material]), material);
     }
     case 'getOriginalInventorySilosConfig': {
       const { data, error } = await supabaseAdmin
@@ -6989,8 +6999,9 @@ const handleAction = async (action: string, payload: any, currentUser: AppUser) 
         throw error;
       }
       if (!data?.length) return [];
-      const resolveName = buildOriginalInventoryNameResolver(await loadOriginalCatalog());
-      return data.map(mapOriginalInventorySiloConfig).map((item) => ({
+      const silos = data.map(mapOriginalInventorySiloConfig);
+      const resolveName = buildOriginalInventoryNameResolver(await inventoryLookup(silos.map(item => ({ name: item.materialName }))));
+      return silos.map((item) => ({
         ...item, materialName: resolveName({ name: item.materialName, unit: 'kg' })
       }));
     }
@@ -7096,8 +7107,10 @@ const handleAction = async (action: string, payload: any, currentUser: AppUser) 
         throw error;
       }
       if (!data?.length) return [];
-      const resolveName = buildOriginalInventoryNameResolver(await loadOriginalCatalog());
-      return data.map(mapOriginalInventoryGrindTask).map((item) => ({
+      const tasks = data.map(mapOriginalInventoryGrindTask);
+      const resolveName = buildOriginalInventoryNameResolver(await inventoryLookup(tasks.flatMap(item =>
+        item.targetMaterialName ? [{ name: item.materialName }, { name: item.targetMaterialName }] : [{ name: item.materialName }])));
+      return tasks.map((item) => ({
         ...item, materialName: resolveName({ name: item.materialName, unit: item.unit }),
         targetMaterialName: item.targetMaterialName ? resolveName({ name: item.targetMaterialName, unit: 'kg' }) : item.targetMaterialName
       }));
@@ -8103,15 +8116,31 @@ const handleAction = async (action: string, payload: any, currentUser: AppUser) 
     }
     case 'getOriginalInventoryCatalogFromErp': {
       const rows = await loadOriginalCatalogFromErpProxy();
+      if (!rows.length) return [];
       const { state } = await readRegisterAtVersion(await readOriginalCatalogVersion());
       return applyOriginalInventoryCatalogRegister(rows, state);
     }
     case 'getOriginalInventoryCatalogRestrictions': {
-      const { state } = await readRegisterAtVersion(await readOriginalCatalogVersion());
-      const activeNames = new Set((state?.items ?? []).map(item => normalizeOriginalInventoryNameKey(item.name)));
-      return { blockedNames: [...new Set((state?.blocked ?? []).map(item => item.name))]
-        .filter(name => !activeNames.has(normalizeOriginalInventoryNameKey(name))),
-        blockedCatalogIds: [...state?.blockedCatalogIds ?? [], ...state?.ambiguousCatalogIds ?? []] };
+      const version = await readOriginalCatalogVersion();
+      if (version !== null && originalRestrictionsCache?.version === version) return originalRestrictionsCache.value;
+      const restrict = (active: string[], blocked: string[], ids: string[]): InventoryRestrictions => {
+        const names = new Set(active.map(normalizeOriginalInventoryNameKey));
+        return { blockedNames: [...new Set(blocked)].filter(name => !names.has(normalizeOriginalInventoryNameKey(name))), blockedCatalogIds: ids };
+      };
+      let value: InventoryRestrictions | null = null;
+      if (version !== null && originalRegisterRead?.version !== version) {
+        const { data, error } = await supabaseAdmin.rpc('get_original_inventory_restriction_names');
+        if (!error && Array.isArray(data?.active) && Array.isArray(data?.blocked) && Array.isArray(data?.ids)) {
+          value = restrict(data.active, data.blocked, data.ids);
+        }
+      }
+      if (!value) {
+        const { state } = await readRegisterAtVersion(version);
+        value = restrict((state?.items ?? []).map(item => item.name), (state?.blocked ?? []).map(item => item.name),
+          [...state?.blockedCatalogIds ?? [], ...state?.ambiguousCatalogIds ?? []]);
+      }
+      if (version !== null) originalRestrictionsCache = { version, value };
+      return value;
     }
     case 'getOriginalInventoryErpSnapshot': {
       const snapshotDate = String(payload?.snapshotDate ?? '').trim();
@@ -8129,7 +8158,7 @@ const handleAction = async (action: string, payload: any, currentUser: AppUser) 
         .select('pallet_sets:state->palletSets').eq('id', 'main').maybeSingle();
       if (error) throw error;
       const sets = normalizePalletSets(data?.pallet_sets);
-      return sets.length ? refreshPalletSetCatalogNames(sets, await loadOriginalCatalog()) : sets;
+      return sets.length ? refreshPalletSetCatalogNames(sets, await inventoryLookup([], sets.flatMap(set => set.components.map(c => c.catalogId)))) : sets;
     }
     case 'addOriginalInventoryPalletSet': {
       const owner = await inventoryOwner();

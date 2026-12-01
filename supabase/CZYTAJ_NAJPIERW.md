@@ -4,6 +4,10 @@ To jedyny bieżący katalog SQL. Każdy plik można wkleić i uruchomić **w ca�
 
 ## Kolejność
 
+### Mniejszy transfer przy odczycie spisu
+
+Na bazie z SQL 12 wykonaj tylko [14_odczyt_pozycji_spisu.sql](14_odczyt_pozycji_spisu.sql) i wdroz kod. Dodaje indeks do pomocniczej tabeli oraz funkcje odczytu tylko dla serwera. Bez aktualnej projekcji lub SQL 14 kod nadal odczyta katalog dotychczasowa metoda. Nie zmienia danych spisu, regul wyszukiwania ani SQL 13 przy zapisie. Cofniecie aplikacji nie wymaga usuwania indeksu.
+
 ### Mniejszy Transfer Przy Zapisie Spisu (25.11.2026)
 
 Na dzialajacej bazie uruchom tylko nowy plik **[13_weryfikacja_kartotek_spisu.sql](13_weryfikacja_kartotek_spisu.sql)**, nastepnie wdroz nowy kod. Wymaga tabeli z 07. Tworzy odczyt dostepny tylko dla serwera; nie zapisuje danych i nie zmienia SQL 12, podpowiedzi ani blokad.

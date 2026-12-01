@@ -140,6 +140,43 @@ test('generation guards block stale publication; renames, pairing, blocks, delet
   } finally { await pg.close(); }
 });
 
+test('SQL 14 batches exact-lookup candidates on a cold server and never serves a stale projection', async () => {
+  const { pg, db, calls, add } = await fixture();
+  try {
+    const migration = readFileSync(join(root, 'supabase/14_odczyt_pozycji_spisu.sql'), 'utf8');
+    await pg.exec(migration);
+    await pg.exec(migration);
+    await pg.exec("insert into original_inventory_catalog(id,name,unit,index_code,index_code2) select n::text,'PART '||n,'szt.','M-1-B-'||n,'B-'||n from generate_series(1,1000) n");
+    await add('target', 'CZARNY Ł-5', 'M-10-PWY-9009', 'M-10-77777', 'M-10', ['TAŚMA - STARA']);
+    await add('same', 'TAŚMA-STARA', 'OTHER-10001', 'B-77778');
+    assert.equal(await projection.refreshOriginalInventorySearchProjection(db), true);
+    const keys = projection.inventoryLookupKeys([{name:'Taśma-stara'}, {name:'other',indexCode:'M 10 - 77777'}], ['123']);
+    calls.length = 0;
+    const scoped = await projection.readOriginalInventoryLookup(db, keys);
+    assert.deepEqual(scoped.map(x=>x.id).sort(), ['123','same','target']);
+    assert.deepEqual(calls, ['get_original_inventory_lookup']);
+    const fifty = Array.from({length:50},(_,i)=>({name:'PART '+(i+1)}));
+    const selected = await projection.readOriginalInventoryLookup(db, projection.inventoryLookupKeys(fifty));
+    assert.equal(selected.length,50);
+    const source = (await db.rpc('get_original_inventory_search_source')).data;
+    assert.ok(Buffer.byteLength(JSON.stringify(selected)) < Buffer.byteLength(JSON.stringify(source.rows)) / 10);
+    assert.deepEqual(await projection.readOriginalInventoryLookup(db,['id:absent']),[]);
+    await add('new','NEW','NEW-0','N-0');
+    assert.equal(await projection.readOriginalInventoryLookup(db,keys),null);
+    const reg = {version:1,items:[{name:'ACTIVE - 10'},{name:'NIEPOTRZEBNY 999'}],
+      blocked:[{name:'active-10'},{name:'OLD 88'}],blockedCatalogIds:['a'],ambiguousCatalogIds:['b']};
+    await pg.query('insert into material_planning_state(id,state) values ($1,$2)', ['original-inventory-catalog-register',reg]);
+    assert.deepEqual((await db.rpc('get_original_inventory_restriction_names')).data, {
+      active:['ACTIVE - 10'],blocked:['active-10','OLD 88'],ids:['a','b']});
+    for (const role of ['anon','authenticated']) {
+      await pg.exec('set role '+role);
+      assert.equal((await db.rpc('get_original_inventory_lookup',{p_keys:keys,p_format:1})).error?.code,'42501');
+      assert.equal((await db.rpc('get_original_inventory_restriction_names')).error?.code,'42501');
+      await pg.exec('reset role');
+    }
+  } finally { await pg.close(); }
+});
+
 test('projection tables and RPCs deny public access; failed publication is atomic', async () => {
   const { pg, db, add } = await fixture();
   try {
@@ -210,6 +247,9 @@ test('search migration also runs twice on the supplied company schema without al
     const catalog = (await pg.query('select * from original_inventory_catalog')).rows;
     await pg.exec(sql);
     await pg.exec(sql);
+    const lookupSql = readFileSync(join(root, 'supabase/14_odczyt_pozycji_spisu.sql'), 'utf8');
+    await pg.exec(lookupSql);
+    await pg.exec(lookupSql);
     assert.deepEqual((await pg.query('select * from original_inventory_entries')).rows, before);
     assert.deepEqual((await pg.query('select * from original_inventory_catalog')).rows, catalog);
     const source = (await pg.query('select get_original_inventory_search_source() value')).rows[0].value;

@@ -1034,7 +1034,9 @@ export default function SpisRzeczywisty() {
     queryFn: () => getOriginalInventory(spisDate, retainedOnly),
     enabled: Boolean(spisDate) && activeTab !== 'kartoteki'
   });
-  const { data: erpCatalogState = { items: [], sourceUnavailable: false }, error: catalogError } = useQuery({
+  const reportNeedsCatalog = activeTab === 'raporty' && (showReportIndex2 || Boolean(reportQuery.trim()) || Boolean(grindDialogMaterial));
+  const needsFullCatalog = activeTab === 'kartoteki' || activeTab === 'do-zmielenia' || reportNeedsCatalog;
+  const { data: erpCatalogState = { items: [], sourceUnavailable: false }, error: catalogError, isLoading: isReportErpCatalogLoading } = useQuery({
     queryKey: ['spis-oryginalow-catalog-erp'],
     queryFn: async () => {
       try {
@@ -1052,13 +1054,13 @@ export default function SpisRzeczywisty() {
         throw error;
       }
     },
-    enabled: activeTab === 'kartoteki' || activeTab === 'stany-erp' || activeTab === 'raporty' || activeTab === 'do-zmielenia',
+    enabled: needsFullCatalog || activeTab === 'stany-erp',
     retry: false
   });
-  const { data: localCatalog = [] } = useQuery({
+  const { data: localCatalog = [], isLoading: isReportLocalCatalogLoading, isError: isLocalCatalogError } = useQuery({
     queryKey: ['spis-oryginalow-catalog-local'],
     queryFn: getOriginalInventoryCatalog,
-    enabled: activeTab === 'kartoteki' || activeTab === 'raporty' || activeTab === 'do-zmielenia',
+    enabled: needsFullCatalog,
     staleTime: 5 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
     refetchOnWindowFocus: false
@@ -2689,9 +2691,11 @@ export default function SpisRzeczywisty() {
   }, [reportOptions, reportQuery]);
 
   const isReportDataLoading = isLoading || isErpSnapshotLoading || isGrindTasksLoading
-    || isSiloConfigLoading || isSiloDayLoading || isInventoryHistoryLoading;
+    || isSiloConfigLoading || isSiloDayLoading || isInventoryHistoryLoading
+    || (showReportIndex2 && (isReportErpCatalogLoading || isReportLocalCatalogLoading));
   const isReportDataError = isErpSnapshotError || isGrindTasksError || isInventoryDayError
-    || isSiloConfigError || isSiloDayError || isInventoryHistoryError;
+    || isSiloConfigError || isSiloDayError || isInventoryHistoryError
+    || (showReportIndex2 && (isLocalCatalogError || Boolean(catalogError)));
   const handleExportDaily = async () => {
     if (!spisDate || reportSourceEntries.length === 0 || reportExportInFlightRef.current
       || isReportDataLoading || isReportDataError || reportErpSnapshotMigrationRequired) return;

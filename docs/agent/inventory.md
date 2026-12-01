@@ -25,7 +25,7 @@ UI: `/planowanie-zapotrzebowania?view=spis`. [Stary adres](<../../src/app/(main)
 
 - Klient/typy: [api/index](<../../src/lib/api/index.ts>), [api/types](<../../src/lib/api/types.ts>). Backend: [api/app](<../../src/app/api/app/route.ts>).
 - W duzym backendzie szukaj `case 'getOriginalInventory'`, `case 'getOriginalInventoryCatalog'`, `case 'searchOriginalInventoryCatalog'`, `case 'getOriginalInventoryCatalogRestrictions'`, `case 'addOriginalInventory'`, `case 'saveOriginalInventorySiloEntry'`, `case 'saveOriginalInventoryFixedDeviceEntry'`.
-- `loadOriginalCatalog`: po 5 min SQL 12 potwierdza generacje katalogu/rejestru; bez wersji pelny odczyt. `invalidateOriginalCatalogCache` po imporcie, planowanie: `apka:catalog-updated`.
+- `inventoryLookup`: SQL 14 zwraca kandydatow partiami, blokady osobno; bez gotowej projekcji fallback `loadOriginalCatalog` (generacja SQL 12). Po imporcie `invalidateOriginalCatalogCache` / `apka:catalog-updated`.
 - Spis: oba indeksy wyszukiwalne, spisane najpierw. `onlyIndex2` + `allowMissingIndex2`: indeks 2 lub sama nazwa; preferuj nazwe/jednostke z indeksem 2 przed limitem. Osobny cache `index2-or-name`; tryb scisly bez zmian.
 - Fraza: debounce, zmiana anuluje odczyt. Pobiera po otwarciu listy (tez klik pola). Jedno ponowienie; `networkMode: always`. Pusty wynik: komunikat, staleTime 0. Po bledzie projekcji wspoldzielony odczyt do 30 s; import/token go zeruje.
 - Dotyk: [scroll](<../../src/lib/utils/suggestionListTouchScroll.ts>) z niepasywnym touchmove i overflow/maxHeight dla starego Androida. [Zamykanie](<../../src/lib/utils/suggestionListDismissal.ts>): tap poza formularzem, nie touchstart/scroll/pinch/blur; takze mysz/Tab/Escape.

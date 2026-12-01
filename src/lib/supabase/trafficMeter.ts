@@ -45,6 +45,8 @@ export function trafficOperation(url: URL) {
   }
   if (table === 'original_inventory_catalog') return 'kartoteki';
   if (table === 'original_inventory_erp_snapshots') return 'stany-erp';
+  if (table === 'rpc/get_original_inventory_lookup') return 'kartoteki-dopasowane';
+  if (table === 'rpc/get_original_inventory_restriction_names') return 'rejestr-blokady';
   if (table === 'rpc/get_original_inventory_search_candidates') return 'podpowiedzi';
   if (table === 'rpc/get_original_inventory_search_source') return 'zrodlo-podpowiedzi';
   if (table === 'rpc/get_original_inventory_validation_register') return 'walidacja-indeksow';
