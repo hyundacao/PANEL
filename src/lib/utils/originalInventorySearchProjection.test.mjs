@@ -98,6 +98,50 @@ test('prepared search preserves both indices, aliases, numeric rules, strict dis
   } finally { await pg.close(); }
 });
 
+test('refining inventory search transfers only version metadata and preserves the actual SQL results', async t => {
+  const { pg, db, add } = await fixture();
+  try {
+    await pg.exec(`insert into original_inventory_catalog(id,name,unit,index_code,index_code2,warehouse_code)
+      select 'kart-' || n, 'KARTON SZARY ' || n, 'szt.', 'M-1-KAR-' || n, 'K-' || n, 'M-1'
+      from generate_series(1,150) n;`);
+    await add('alias', 'OPAKOWANIE', 'IDX-9203', 'II-9203', 'M-1', ['KARTON SZARY DAWNY']);
+    const calls = [];
+    const measured = { async rpc(name, args) {
+      const result = await db.rpc(name, args);
+      calls.push({ terms: args.p_terms, bytes: Buffer.byteLength(JSON.stringify(result.data)) });
+      return result;
+    }};
+    const raw = async (terms, strict = false) => (await db.rpc('get_original_inventory_search_candidates',
+      { p_terms: terms, p_only_index2: strict, p_format: 1 })).data;
+    assert.equal(await projection.refreshOriginalInventorySearchProjection(db), true);
+    let baseline = 0;
+    for (const [i, query] of ['kart', 'karton', 'szary karton', 'kart 9203', 'kart szary dawny', 'kart zzz', 'kart'].entries()) {
+      const terms = query.split(' ');
+      const direct = await raw(terms);
+      const result = await projection.readOriginalInventorySearchCandidates(measured, query, false);
+      assert.deepEqual(result, direct.items, query);
+      assert.deepEqual(calls[i].terms, i ? [] : terms);
+      assert.equal(calls.length, i + 1);
+      baseline += Buffer.byteLength(JSON.stringify(direct));
+    }
+    const optimized = calls.reduce((sum, call) => sum + call.bytes, 0);
+    assert.ok(optimized < baseline / 2);
+    t.diagnostic(`7 searches, response JSON (local fixture): ${baseline} -> ${optimized} bytes`);
+    assert.deepEqual(await projection.readOriginalInventorySearchCandidates(measured, 'karton', true), (await raw(['karton'], true)).items);
+    assert.deepEqual(calls.at(-1).terms, ['karton'], 'strict and permissive pools are separate');
+    await add('new', 'KARTON NOWY', 'IDX-NEW', '222');
+    let notReady = false;
+    assert.equal(await projection.readOriginalInventorySearchCandidates(measured, 'karton nowy', false, () => { notReady = true; }), null);
+    assert.ok(notReady, 'never serve the pool while rebuilding');
+    assert.equal(await projection.refreshOriginalInventorySearchProjection(db), true);
+    assert.deepEqual((await projection.readOriginalInventorySearchCandidates(measured, 'karton nowy', false)).map(x => x.id), ['new']);
+    assert.deepEqual(calls.at(-1).terms, ['karton', 'nowy']);
+    const wider = await projection.readOriginalInventorySearchCandidates(measured, 'ka', false);
+    assert.deepEqual(wider, (await raw(['ka'])).items);
+    assert.deepEqual(calls.at(-1).terms, ['ka'], 'backspacing must not hide candidates');
+  } finally { await pg.close(); }
+});
+
 test('generation guards block stale publication; renames, pairing, blocks, deletion and rollback invalidate correctly', async () => {
   const { pg, db, add } = await fixture();
   try {

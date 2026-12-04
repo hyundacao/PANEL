@@ -21,17 +21,17 @@ export const mapOriginalInventoryCatalogEntry = (row: CatalogRow): OriginalInven
   previousNames: Array.isArray(row.previous_names) ? row.previous_names.filter((name): name is string => typeof name === 'string') : []
 });
 
+const projectionValues = (item: OriginalInventoryCatalogEntry) =>
+  [item.name, ...item.previousNames ?? [], item.indexCode, item.indexCode2]
+    .map(normalizeOriginalInventorySearchText).filter(Boolean);
+
 export const buildOriginalInventorySearchProjection = (rows: CatalogRow[], state: CatalogRegisterState | null) => {
   if (state && (state.version !== 1 || !Array.isArray(state.items) || !Array.isArray(state.blocked))) {
     throw new Error('CATALOG_REGISTER_INVALID');
   }
   const mapped = rows.filter(row => String(row.index_code ?? '').trim()).map(mapOriginalInventoryCatalogEntry);
   const catalog = state ? applyOriginalInventoryCatalogRegister(mapped, state) : linkOriginalInventoryM10Indices(mapped);
-  return catalog.map(item => ({
-    item,
-    searchValues: [item.name, ...item.previousNames ?? [], item.indexCode, item.indexCode2]
-      .map(normalizeOriginalInventorySearchText).filter(Boolean)
-  }));
+  return catalog.map(item => ({ item, searchValues: projectionValues(item) }));
 };
 
 const missingMigration = (error: { code?: string } | null) =>
@@ -93,12 +93,35 @@ export const refreshOriginalInventorySearchProjection = (db: SupabaseClient): Pr
   return work;
 };
 
+// Keep unranked candidates, never operator-specific counts or the displayed top 24.
+type CandidatePool = { terms: string[]; generation: string; items: OriginalInventoryCatalogEntry[] };
+const candidatePools = {
+  indexed: new WeakMap<SupabaseClient, CandidatePool>(),
+  all: new WeakMap<SupabaseClient, CandidatePool>()
+};
+const MAX_POOL_ROWS = 2048;
+
 export const readOriginalInventorySearchCandidates = async (
   db: SupabaseClient, query: string, onlyIndex2: boolean,
   onNotReady?: (generation: string) => void
 ): Promise<OriginalInventoryCatalogEntry[] | null> => {
   const terms = normalizeOriginalInventorySearchText(query).split(' ').filter(Boolean);
-  const result = await candidates(db, terms, onlyIndex2);
+  const pools = onlyIndex2 ? candidatePools.indexed : candidatePools.all;
+  const pool = pools.get(db);
+  // SQL matches every term as a literal substring in at least one normalized field.
+  const refines = pool && terms.length > 0 && pool.terms.every(old => terms.some(term => term.includes(old)));
+  let result = await candidates(db, refines ? [] : terms, onlyIndex2);
+  if (refines && !result.error && result.data?.ready === true && Array.isArray(result.data.items)) {
+    if (result.data.generation === pool.generation) {
+      if (terms.length === pool.terms.length && terms.every((term, i) => term === pool.terms[i])) return pool.items;
+      return pool.items.filter(item => {
+        const values = projectionValues(item);
+        return terms.every(term => values.some(value => value.includes(term)));
+      });
+    }
+    // An import completed since this pool was read. Fetch current candidates, not an empty probe.
+    result = await candidates(db, terms, onlyIndex2);
+  }
   if (missingMigration(result.error)) return null;
   if (result.error) throw result.error;
   if (!result.data?.ready) {
@@ -107,6 +130,10 @@ export const readOriginalInventorySearchCandidates = async (
     return null;
   }
   if (!result.data?.ready || !Array.isArray(result.data.items)) throw new Error('SEARCH_PROJECTION_NOT_READY');
+  if (terms.length && terms.join(' ').length <= 256 && typeof result.data.generation === 'string'
+    && result.data.items.length > 0 && result.data.items.length <= MAX_POOL_ROWS) {
+    pools.set(db, { terms, generation: result.data.generation, items: result.data.items });
+  }
   // SQL returns a superset, without LIMIT. Existing JS matching/ranking remains authoritative.
   return result.data.items;
 };
