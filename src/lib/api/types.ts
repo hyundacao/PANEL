@@ -10,6 +10,7 @@ export type WarehouseKey =
   | 'RAPORT_BRAKOWOSCI'
   | 'BILANS_PRZEZBROJEN'
   | 'PRZYGOTOWANIE_PRODUKCJI'
+  | 'ZAPOTRZEBOWANIE_HALI'
   | 'PLANOWANIE_ZAPOTRZEBOWANIA'
   | 'PRZESUNIECIA_ERP';
 
@@ -35,6 +36,8 @@ export type BilansPrzezbrojenTab = 'bilans-przezbrojen';
 
 export type PrzygotowanieProdukcjiTab = 'przygotowanie-produkcji';
 
+export type ZapotrzebowanieHaliTab = 'zapotrzebowanie-hali';
+
 export type PlanowanieZapotrzebowaniaTab = 'planowanie-zapotrzebowania';
 
 export type FarbyTasmyTab = 'rozliczanie-farb-tasm';
@@ -54,6 +57,7 @@ export type WarehouseTab =
   | RaportBrakowosciTab
   | BilansPrzezbrojenTab
   | PrzygotowanieProdukcjiTab
+  | ZapotrzebowanieHaliTab
   | PlanowanieZapotrzebowaniaTab
   | ErpTransfersTab;
 

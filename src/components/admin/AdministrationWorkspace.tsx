@@ -217,6 +217,7 @@ const warehouseLabels: Record<WarehouseKey, string> = {
   RAPORT_BRAKOWOSCI: 'Raport brakowosci',
   BILANS_PRZEZBROJEN: 'Bilans przezbrojen i personelu',
   PRZYGOTOWANIE_PRODUKCJI: 'Przygotowanie produkcji',
+  ZAPOTRZEBOWANIE_HALI: 'Zapotrzebowanie hali · Rozdzielca zmianowy',
   PLANOWANIE_ZAPOTRZEBOWANIA: 'Planowanie zapotrzebowania',
   PRZESUNIECIA_ERP: 'Przesuniecia magazynowe ERP'
 };
@@ -999,7 +1000,7 @@ function AdministrationContent({ scope }: { scope: AdministrationScope }) {
           />
         </div>
 
-        <div
+        {warehouseKey !== 'ZAPOTRZEBOWANIE_HALI' && <div
           className={`space-y-3 ${blockEditing ? 'pointer-events-none' : ''} ${
             !enabled ? 'opacity-70' : ''
           }`}
@@ -1180,7 +1181,7 @@ function AdministrationContent({ scope }: { scope: AdministrationScope }) {
               Historia ruchow jest dostepna tylko dla head admina lub administratora modulu.
             </p>
           )}
-        </div>
+        </div>}
         {blockEditing && (
           <p className="text-xs text-dim">Head admin ma pelny dostep do wszystkich magazynow.</p>
         )}
@@ -3107,6 +3108,12 @@ function AdministrationContent({ scope }: { scope: AdministrationScope }) {
                     'ADMIN'
                   )}
                   {renderWarehouseAccess(
+                    'ZAPOTRZEBOWANIE_HALI',
+                    permissionGroupForm.access,
+                    updatePermissionGroupFormAccess,
+                    'ADMIN'
+                  )}
+                  {renderWarehouseAccess(
                     'PLANOWANIE_ZAPOTRZEBOWANIA',
                     permissionGroupForm.access,
                     updatePermissionGroupFormAccess,
@@ -3279,6 +3286,12 @@ function AdministrationContent({ scope }: { scope: AdministrationScope }) {
                           )}
                           {renderWarehouseAccess(
                             'PRZYGOTOWANIE_PRODUKCJI',
+                            draft.access,
+                            (updater) => updatePermissionGroupDraftAccess(group.id, updater),
+                            'ADMIN'
+                          )}
+                          {renderWarehouseAccess(
+                            'ZAPOTRZEBOWANIE_HALI',
                             draft.access,
                             (updater) => updatePermissionGroupDraftAccess(group.id, updater),
                             'ADMIN'
@@ -3462,6 +3475,12 @@ function AdministrationContent({ scope }: { scope: AdministrationScope }) {
                   )}
                   {renderWarehouseAccess(
                     'PRZYGOTOWANIE_PRODUKCJI',
+                    userForm.access,
+                    updateUserFormAccess,
+                    userForm.role
+                  )}
+                  {renderWarehouseAccess(
+                    'ZAPOTRZEBOWANIE_HALI',
                     userForm.access,
                     updateUserFormAccess,
                     userForm.role
@@ -3745,6 +3764,12 @@ function AdministrationContent({ scope }: { scope: AdministrationScope }) {
                             )}
                             {renderWarehouseAccess(
                               'PRZYGOTOWANIE_PRODUKCJI',
+                              draft.access,
+                              (updater) => updateUserDraftAccess(item.id, updater),
+                              draft.role
+                            )}
+                            {renderWarehouseAccess(
+                              'ZAPOTRZEBOWANIE_HALI',
                               draft.access,
                               (updater) => updateUserDraftAccess(item.id, updater),
                               draft.role

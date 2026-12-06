@@ -10,6 +10,7 @@ const scope = new AsyncLocalStorage<string>();
 const other = 'inne-lub-nieustalone';
 export const trafficSource = (request: Request) => {
   const api = new URL(request.url);
+  if (api.pathname === '/api/zapotrzebowanie-hali') return 'zapotrzebowanie-hali';
   const prep = api.pathname.startsWith('/api/przygotowanie-produkcji');
   let page: URL | undefined;
   try {

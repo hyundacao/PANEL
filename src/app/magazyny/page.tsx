@@ -8,6 +8,7 @@ import {
   Boxes,
   ClipboardCheck,
   Droplets,
+  Factory,
   FileText,
   Gauge,
   PackageSearch,
@@ -98,6 +99,18 @@ const moduleOptions: ModuleOption[] = [
     tags: ['Produkcja', 'Przygotowanie'],
     keywords: ['plan produkcji', 'rozpiska materiałowa', 'wtryskarki', 'rozruch', 'zmiana formy', 'przygotowanie stanowiska'],
     icon: ClipboardCheck
+  },
+  {
+    id: 'zapotrzebowanie-hali',
+    key: 'ZAPOTRZEBOWANIE_HALI',
+    requiredTabs: ['zapotrzebowanie-hali'],
+    title: 'Zapotrzebowanie hali',
+    description: 'Rozdzielca zmianowy',
+    action: 'Wejdź',
+    href: '/zapotrzebowanie-hali',
+    tags: ['Stanowiska', 'Materiały'],
+    keywords: ['rozdzielca', 'zmiana', 'hala', 'obchód', 'półwyroby', 'kartony'],
+    icon: Factory
   },
   {
     id: 'planowanie-zapotrzebowania',

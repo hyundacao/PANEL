@@ -1,5 +1,10 @@
 # Pozostale Moduly
 
+## Zapotrzebowanie Hali
+
+- Samodzielny modul rozdzielcy zmianowego: [widok](<../../src/app/(main)/zapotrzebowanie-hali/page.tsx>) i [GET](<../../src/app/api/zapotrzebowanie-hali/route.ts>) wymagaja `ZAPOTRZEBOWANIE_HALI` / `zapotrzebowanie-hali`, niezaleznie od przygotowania produkcji. Kafel w wyborze modulow, dostep w administracji kont i grup.
+- Jeden plan/dzien i biblioteka -> [obliczenia](<../../src/lib/planowanie-zapotrzebowania/shiftDemand.ts>); notatnik tylko na urzadzeniu przez 8 h od pierwszego wpisu. Testy: [API](<../../src/lib/planowanie-zapotrzebowania/dispatcherApi.test.mjs>), [obliczenia i notatnik](<../../src/lib/planowanie-zapotrzebowania/shiftDemand.test.mjs>).
+
 ## Czesci Zamienne
 
 - Ekrany: [wejscie](<../../src/app/(main)/czesci/page.tsx>), [stany](<../../src/app/(main)/czesci/stany/page.tsx>), [pobierz](<../../src/app/(main)/czesci/pobierz/page.tsx>), [uzupelnij](<../../src/app/(main)/czesci/uzupelnij/page.tsx>), [historia](<../../src/app/(main)/czesci/historia/page.tsx>), [zarzadzanie](<../../src/app/(main)/czesci/zarzadzanie/page.tsx>).

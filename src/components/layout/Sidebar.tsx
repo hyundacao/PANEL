@@ -110,6 +110,10 @@ const navItemsFarbyTasmy: NavItem[] = [
   }
 ];
 
+const navItemsZapotrzebowanieHali: NavItem[] = [
+  { label: 'Zapotrzebowanie hali', href: '/zapotrzebowanie-hali', icon: ClipboardList, tab: 'zapotrzebowanie-hali' }
+];
+
 const navItemsPrzygotowanieProdukcji: NavItem[] = [
   { label: 'Plan zmian', href: '/przygotowanie-produkcji', icon: ClipboardList, preparationTeams: ['mechanics'] },
   { label: 'Moje zadania', href: '/przygotowanie-produkcji?view=personal', icon: ListTodo },
@@ -151,6 +155,8 @@ export const Sidebar = () => {
             ? navItemsBilans
             : warehouse === 'PRZYGOTOWANIE_PRODUKCJI'
               ? navItemsPrzygotowanieProdukcji
+            : warehouse === 'ZAPOTRZEBOWANIE_HALI'
+              ? navItemsZapotrzebowanieHali
             : warehouse === 'PLANOWANIE_ZAPOTRZEBOWANIA'
               ? navItemsPlanowanieZapotrzebowania
             : warehouse === 'FARBY_TASMY'
@@ -238,6 +244,8 @@ export const Sidebar = () => {
                 ? 'PANEL BILANSU PRZEZBROJEŃ'
                 : warehouse === 'PRZYGOTOWANIE_PRODUKCJI'
                   ? 'PANEL PRZYGOTOWANIA PRODUKCJI'
+                : warehouse === 'ZAPOTRZEBOWANIE_HALI'
+                  ? 'ROZDZIELCA ZMIANOWY'
                 : warehouse === 'PLANOWANIE_ZAPOTRZEBOWANIA'
                   ? 'PANEL PLANOWANIA ZAPOTRZEBOWANIA'
                 : warehouse === 'PRZESUNIECIA_ERP'

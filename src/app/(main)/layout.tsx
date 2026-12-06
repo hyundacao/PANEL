@@ -38,6 +38,7 @@ const getTitle = (pathname: string) => {
   if (pathname.startsWith('/bilans-przezbrojen')) return 'Bilans przezbrojeń';
   if (pathname.startsWith('/przygotowanie-produkcji')) return 'Przygotowanie produkcji';
   if (pathname.startsWith('/planowanie-zapotrzebowania')) return 'Planowanie zapotrzebowania';
+  if (pathname === '/zapotrzebowanie-hali') return 'Zapotrzebowanie hali';
   if (pathname.startsWith('/suszarki')) return 'Suszarki';
   if (pathname.startsWith('/czesci/historia')) return 'Historia';
   if (pathname.startsWith('/czesci/stany')) return 'Stany magazynowe';
@@ -58,6 +59,7 @@ const getWarehouseFromPath = (pathname: string): WarehouseKey | null => {
   if (pathname.startsWith('/bilans-przezbrojen')) return 'BILANS_PRZEZBROJEN';
   if (pathname.startsWith('/przygotowanie-produkcji')) return 'PRZYGOTOWANIE_PRODUKCJI';
   if (pathname.startsWith('/planowanie-zapotrzebowania')) return 'PLANOWANIE_ZAPOTRZEBOWANIA';
+  if (pathname === '/zapotrzebowanie-hali') return 'ZAPOTRZEBOWANIE_HALI';
   if (pathname.startsWith('/admin')) return null;
   return 'PRZEMIALY';
 };
@@ -75,6 +77,7 @@ const getTabFromPath = (pathname: string): WarehouseTab | null => {
   if (pathname.startsWith('/bilans-przezbrojen')) return 'bilans-przezbrojen';
   if (pathname.startsWith('/przygotowanie-produkcji')) return 'przygotowanie-produkcji';
   if (pathname.startsWith('/planowanie-zapotrzebowania')) return 'planowanie-zapotrzebowania';
+  if (pathname === '/zapotrzebowanie-hali') return 'zapotrzebowanie-hali';
   if (pathname.startsWith('/wymieszane')) return 'wymieszane';
   if (pathname.startsWith('/suszarki')) return 'suszarki';
   if (pathname.startsWith('/czesci/pobierz')) return 'pobierz';
@@ -167,6 +170,10 @@ const navItemsPrzygotowanieProdukcji: MobileNavItem[] = [
   { label: 'Zarządzanie', href: '/przygotowanie-produkcji?view=management', requiresAdmin: true }
 ];
 
+const navItemsZapotrzebowanieHali: MobileNavItem[] = [
+  { label: 'Zapotrzebowanie hali', href: '/zapotrzebowanie-hali', tab: 'zapotrzebowanie-hali' }
+];
+
 const navItemsPlanowanieZapotrzebowania: MobileNavItem[] = [
   { label: 'Plan', href: '/planowanie-zapotrzebowania', tab: 'planowanie-zapotrzebowania' },
   { label: 'Biblioteka', href: '/planowanie-zapotrzebowania?view=technologie', tab: 'planowanie-zapotrzebowania' },
@@ -182,6 +189,7 @@ const getModuleNavItems = (warehouse: WarehouseKey | null) => {
   if (warehouse === 'RAPORT_BRAKOWOSCI') return navItemsRaportBrakowosci;
   if (warehouse === 'BILANS_PRZEZBROJEN') return navItemsBilans;
   if (warehouse === 'PRZYGOTOWANIE_PRODUKCJI') return navItemsPrzygotowanieProdukcji;
+  if (warehouse === 'ZAPOTRZEBOWANIE_HALI') return navItemsZapotrzebowanieHali;
   if (warehouse === 'PLANOWANIE_ZAPOTRZEBOWANIA') return navItemsPlanowanieZapotrzebowania;
   if (warehouse === 'FARBY_TASMY') return navItemsFarbyTasmy;
   return navItemsPrzemialy;

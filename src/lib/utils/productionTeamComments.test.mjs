@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { attachReferenceField } from '../../../scripts/planning-fixture-module.mjs';
 import * as trafficMeter from '../supabase/trafficMeter.ts';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -1824,6 +1825,7 @@ test('technology reference requires preparation access and only returns the matc
       like:()=>({order:()=>({range:async()=>({data:[{id:'workspace:planner',version:1,preview:[{index:'A1000',name:'Product',station:'WTR 1',areaId:'hala-1',technologyId:'a',changedAt:'2026-09-21T08:00:00.000Z'}]}],error:null})})})
     };}})}}
   };
+  attachReferenceField(stubs);
   mod.require=id=>{assert.ok(id in stubs,id);return stubs[id];};
   mod._compile(ts.transpileModule(readFileSync(routeFile,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,routeFile);
   const get=query=>mod.exports.GET({nextUrl:new URL(`http://test/api/przygotowanie-produkcji/reference${query}`)});

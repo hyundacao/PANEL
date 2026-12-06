@@ -7,6 +7,7 @@ Stan mapy sprawdzono z kodem 2026-11-06; stan bazy i wdrozenia sprawdzaj osobno.
 
 | Polecenie / objaw | Czytaj tylko te karte |
 | --- | --- |
+| Zapotrzebowanie hali, rozdzielca zmianowy, notatnik obchodu | [Osobny modul hali](<other-modules.md>) |
 | Plan, technologia, skladnik, norma, przelicznik, bazowa/awaryjna, ilosc do wypisania, dokument, stan strefy, Excel technologii | [Planowanie](<planning.md>) |
 | Indeks 1/2, kartoteka, import Excel/PDF ERP, podpowiedzi, spis rzeczywisty, silos, zestaw paletowy, urzadzenie | [Kartoteki i spis](<inventory.md>) |
 | Przemial, stan magazynu, zwykly transfer, anulowanie, suszarka, mieszanka, raport magazynowy, do zmielenia | [Przemialy](<regrind.md>) |

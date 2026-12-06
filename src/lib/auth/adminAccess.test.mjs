@@ -133,6 +133,26 @@ for (const role of ['ADMIN', 'USER', 'VIEWER', 'HEAD_ADMIN']) {
   });
 }
 
+test('hall demand tile follows its own direct or group grant, not the preparation team', () => {
+  const { normalizeAccessForDb, mapDbUser } = loader()('lib/supabase/users.ts');
+  const key = 'ZAPOTRZEBOWANIE_HALI';
+  const grant = normalizeAccessForDb({ warehouses: { [key]: access.getRolePreset(key,'ROZDZIELCA') } });
+  const prep = { warehouses: { PRZYGOTOWANIE_PRODUKCJI: {
+    ...access.getRolePreset('PRZYGOTOWANIE_PRODUKCJI','ROZDZIELCA'), preparationTeams:['distribution']
+  } } };
+  const page = (direct, groups=[]) => ui(mapDbUser({
+    id:'test',name:'Test',username:'test',role:'USER',access:direct,is_active:true
+  }, groups)).render('app/magazyny/page.tsx');
+  const group = {id:'g',name:'Rozdzielcy',access:grant,isActive:true};
+  const tile = /<h3[^>]*>Zapotrzebowanie hali<\/h3>/;
+  const preparation = /<h3[^>]*>Przygotowanie produkcji<\/h3>/;
+  for (const html of [page(grant),page({warehouses:{}},[group])]) {
+    assert.match(html,tile); assert.match(html,/Rozdzielca zmianowy/); assert.doesNotMatch(html,preparation);
+  }
+  assert.match(page(prep),preparation); assert.doesNotMatch(page(prep),tile);
+  assert.doesNotMatch(page(prep,[{...group,isActive:false}]),tile);
+});
+
 test('unauthorized admin workspace does not mount its content or issue any queries', () => {
   for (const user of [null, makeUser('ADMIN'), makeUser('USER'), makeUser('VIEWER')]) {
     const view = ui(user);

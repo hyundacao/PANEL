@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { attachReferenceField } from '../../../scripts/planning-fixture-module.mjs';
 import * as trafficMeter from '../supabase/trafficMeter.ts';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -306,6 +307,7 @@ function referenceApi() {
       };
     } }) } }
   };
+  attachReferenceField(stubs);
   const routeFile = fileURLToPath(new URL('../../app/api/przygotowanie-produkcji/reference/route.ts', import.meta.url));
   const mod = new Module(routeFile);
   mod.require = id => { assert.ok(id in stubs, id); return stubs[id]; };
