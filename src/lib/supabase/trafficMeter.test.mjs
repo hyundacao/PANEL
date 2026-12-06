@@ -3,7 +3,10 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { gzipSync } from 'node:zlib';
 import test from 'node:test';
-import { createTrafficMeter, trafficOperation, trafficSource, trafficHour, withTrafficSource } from './trafficMeter.ts';
+import { createTrafficMeter, trafficOperation, trafficSource, trafficHour, withTrafficSource, withSessionTraffic, withActualTrafficAction } from './trafficMeter.ts';
+
+import { duringWriteRefresh, trafficHeaders } from './trafficWindow.mjs';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 
 const origin = 'https://db.example.test';
 const api = 'https://app.example.test';
@@ -18,17 +21,17 @@ function setup(fetch, extra = {}) {
     wait: async () => {}, warn: () => {}, ...extra });
   return { run, writes, flush: () => Promise.all(callbacks.splice(0).map(fn => fn())) };
 }
-test('one full Warsaw day: inclusive start, exclusive end, production only', () => {
-  const start = Date.parse('2026-11-30T23:00:00Z');
+test('Warsaw Monday plus one reconciliation hour for UTC Monday; production only', () => {
+  const start = Date.parse('2026-12-06T23:00:00Z');
   assert.equal(trafficHour(start - 1, 'production'), -1);
-  for (let h = 0; h < 24; h++) {
+  for (let h = 0; h < 25; h++) {
     for (const ms of [start + h * 3600000, start + (h + 1) * 3600000 - 1]) {
       assert.equal(trafficHour(ms, 'production'), h);
       assert.equal(trafficHour(ms, 'preview'), -1);
       assert.equal(trafficHour(ms, 'development'), -1);
     }
   }
-  assert.equal(trafficHour(Date.parse('2026-12-01T23:00:00Z'), 'production'), -1);
+  assert.equal(trafficHour(Date.parse('2026-12-08T00:00:00Z'), 'production'), -1);
   assert.equal(trafficHour(start + 7 * 86400000, 'production'), -1);
 });
 test('allowlisted screen names distinguish work queues and inventory even on shared APIs', () => {
@@ -59,7 +62,7 @@ test('concurrent API calls retain their own screen, emit no business identifiers
   const previousEnv = process.env.VERCEL_ENV;
   process.env.VERCEL_ENV = 'production';
   t.after(() => { if (previousEnv === undefined) delete process.env.VERCEL_ENV; else process.env.VERCEL_ENV = previousEnv; });
-  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-01T05:12:00Z') });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-07T05:12:00Z') });
   const m = setup(async () => new Response('1234', { headers: { 'Content-Length': '4' } }));
   await Promise.all(['plan', 'work-plan-preparation'].map(view =>
     withTrafficSource(req('/api/przygotowanie-produkcji', undefined, view), async () => {
@@ -69,10 +72,61 @@ test('concurrent API calls retain their own screen, emit no business identifiers
   assert.equal(m.writes.length, 0);
   await m.flush();
   assert.equal(m.writes.length, 1);
-  assert.deepEqual(Object.keys(m.writes[0]).sort(), ['plan-pracy-przygotowanie/zadania', 'przygotowanie-plan/zadania']);
+  assert.deepEqual(Object.keys(m.writes[0]).sort(), ['plan-pracy-przygotowanie/zadania/pozostale/operacja', 'przygotowanie-plan/zadania/pozostale/operacja']);
   assert.ok(Object.values(m.writes[0]).every(r => r.known === 1 && r.bodyBytes === 4));
   assert.ok(!JSON.stringify(m.writes).includes('SECRET'));
 });
+test('active list invalidation carries the write cause, never a later mount, manual fetch or another action', async t => {
+  t.mock.timers.enable({apis:['Date'], now:Date.parse('2026-12-07T06:00:00Z')});
+  const qc = new QueryClient();
+  const hints = [], key = ['spis-oryginalow','test'];
+  const obs = new QueryObserver(qc, {queryKey:key, queryFn:async () => {
+    hints.push(trafficHeaders('getOriginalInventory')['x-spis-pomiar']); return [];
+  }});
+  const stop = obs.subscribe(()=>{});
+  try {
+    await obs.refetch({cancelRefetch:false});
+    await duringWriteRefresh(() => qc.invalidateQueries({queryKey:['spis-oryginalow']}));
+    await obs.refetch();
+    assert.deepEqual(hints, ['odczyt-dnia','odswiezenie-po-zapisie','odczyt-dnia']);
+    assert.throws(()=>duringWriteRefresh(()=>{throw Error('test');}));
+    assert.equal(trafficHeaders('getOriginalInventory')['x-spis-pomiar'],'odczyt-dnia');
+    assert.equal(trafficHeaders('addOriginalInventory', Date.parse('2026-12-08T00:00:00Z')), undefined);
+  } finally { stop(); qc.clear(); }
+});
+
+test('one save and its refresh attribute auth, ownership, write, list and catalog once, without raw identifiers', async t => {
+  const prior = process.env.VERCEL_ENV; process.env.VERCEL_ENV = 'production';
+  t.after(()=>{if(prior===undefined)delete process.env.VERCEL_ENV;else process.env.VERCEL_ENV=prior;});
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-07T05:30:00Z')});
+  const m=setup(async()=>new Response('1234',{headers:{'content-length':'4'}}));
+  const run = (action,hint,write) => withTrafficSource(new Request(api+'/api/app',{headers:{
+    referer:api+'/planowanie-zapotrzebowania?view=spis','x-spis-pomiar':hint
+  }}),async()=>{
+    await withSessionTraffic(()=>Promise.all(['app_users?id=eq.SECRET','user_permission_groups'].map(p=>m.run(origin+'/rest/v1/'+p))));
+    await withActualTrafficAction(action,async()=>{
+      await m.run(origin+'/rest/v1/app_users?select=id,username,name&order=id');
+      await m.run(origin+'/rest/v1/original_inventory_entries?at=gte.1&at=lt.2',{method:write?'POST':'GET'});
+      if(!write)await m.run(origin+'/rest/v1/original_inventory_catalog');
+    });
+  });
+  await Promise.all([run('addOriginalInventory','zapis-pozycji',true),run('getOriginalInventory','odswiezenie-po-zapisie',false)]);
+  await m.flush();
+  const totals=m.writes.at(-1);
+  assert.equal(Object.keys(totals).length,9);
+  for(const name of ['zapis-pozycji','odswiezenie-po-zapisie']){
+    for(const op of ['konta','grupy-uprawnien']) assert.equal(totals['spis/'+op+'/'+name+'/sesja'].bodyBytes,4);
+    assert.equal(totals['spis/lista-autorow-wpisow/'+name+'/operacja'].bodyBytes,4);
+  }
+  assert.equal(totals['spis/wpis-dodanie/zapis-pozycji/operacja'].responses,1);
+  assert.equal(totals['spis/spis-zakres-dzienny/odswiezenie-po-zapisie/operacja'].responses,1);
+  assert.equal(totals['spis/kartoteki/odswiezenie-po-zapisie/operacja'].bodyBytes,4);
+  await run('getOriginalInventory','SECRET',false); await m.flush();
+  assert.ok(m.writes.at(-1)['spis/konta/pozostale/sesja']);
+  assert.ok(m.writes.at(-1)['spis/kartoteki/odczyt-dnia/operacja']);
+  assert.ok(!JSON.stringify(m.writes).includes('SECRET'));
+});
+
 test('missing wire lengths stay separate from decoded UTF-8; do not read the body twice', async () => {
   const m = setup(async () => new Response('łódź'));
   const response = await m.run(url);
@@ -153,7 +207,7 @@ test('hourly snapshots sum once across hour and midnight boundaries, including d
   await m.run(url); await m.flush();
   assert.deepEqual([...persisted.keys()].sort(), [22, 23]);
   for (const snapshot of persisted.values()) {
-    assert.deepEqual(Object.keys(snapshot), ['inne-lub-nieustalone/zadania']);
+    assert.deepEqual(Object.keys(snapshot), ['inne-lub-nieustalone/zadania/pozostale/operacja']);
     assert.equal(Object.values(snapshot)[0].bodyBytes, 10);
     assert.equal(Object.values(snapshot)[0].responses, 2);
   }

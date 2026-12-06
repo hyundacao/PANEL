@@ -1,12 +1,24 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { channel } from 'node:diagnostics_channel';
-import { measurementHour } from './trafficWindow.mjs';
+import { actionStage, measurementHour, postSaveStage, validStage } from './trafficWindow.mjs';
 
 export const trafficHour = (now = Date.now(), env = process.env.VERCEL_ENV) =>
   env === 'production' ? measurementHour(now) : -1;
 export const trafficWindow = () => trafficHour() >= 0;
 
-const scope = new AsyncLocalStorage<string>();
+type Scope = { view: string; stage: string };
+const scope = new AsyncLocalStorage<Scope>();
+const checkingSession = new AsyncLocalStorage<boolean>();
+export function withSessionTraffic<T>(fn: () => T): T {
+  return trafficWindow() ? checkingSession.run(true, fn) : fn();
+}
+export function withActualTrafficAction<T>(action: string, fn: () => T): T {
+  const parent = scope.getStore();
+  if (!parent) return fn();
+  const actual = actionStage(action);
+  const stage = actual === 'odczyt-dnia' && parent.stage === postSaveStage ? postSaveStage : actual;
+  return scope.run({ ...parent, stage }, fn);
+}
 const other = 'inne-lub-nieustalone';
 export const trafficSource = (request: Request) => {
   const api = new URL(request.url);
@@ -31,12 +43,26 @@ export const trafficSource = (request: Request) => {
 };
 
 export function withTrafficSource<T extends Request, R>(request: T, handler: (req: T) => R): R {
-  return trafficWindow() ? scope.run(trafficSource(request), handler, request) : handler(request);
+  if (!trafficWindow()) return handler(request);
+  const stage = new URL(request.url).pathname === '/api/app' ? validStage(request.headers.get('x-spis-pomiar')) : '';
+  return scope.run({ view: trafficSource(request), stage }, handler, request);
 }
 
-export function trafficOperation(url: URL) {
+const otherEndpoints = new Set((
+  'warehouses locations dryers materials mixed_materials material_catalogs transfers spare_parts spare_part_history ' +
+  'daily_entries daily_entry_measurements daily_location_status inventory_adjustments erp_target_locations ' +
+  'original_inventory_grind_tasks original_inventory_search_meta original_inventory_silo_entries original_inventory_silos ' +
+  'paint_tape_inventory_catalog paint_tape_inventory_entries paint_tape_inventory_sessions paint_tape_settlement_issues ' +
+  'paint_tape_settlements paint_tape_technology_usages push_subscriptions raport_brakowosci_latest ' +
+  'raport_zmianowy_entries raport_zmianowy_items raport_zmianowy_sessions warehouse_transfer_document_items ' +
+  'warehouse_transfer_documents warehouse_transfer_item_issues warehouse_transfer_item_receipts'
+).split(' '));
+export function trafficOperation(url: URL, method = 'GET') {
   const table = url.pathname.slice('/rest/v1/'.length);
   if (table === 'original_inventory_entries') {
+    if (method === 'POST') return 'wpis-dodanie';
+    if (method === 'PATCH') return 'wpis-edycja';
+    if (method === 'DELETE') return 'wpis-usuwanie';
     const projection = url.searchParams.get('select');
     if (projection === 'at,id,source_id,name,unit,qty' || projection === 'at') return 'raport-historia-spisu';
     if (projection === 'name,unit') return 'raport-nazwy-spisu';
@@ -58,7 +84,18 @@ export function trafficOperation(url: URL) {
   if (table === 'przygotowanie_produkcji_tasks') return 'zadania';
   if (table === 'przygotowanie_produkcji_sessions') return 'sesje-przygotowania';
   if (table.startsWith('przygotowanie_produkcji_')) return 'przygotowanie-inne';
-  if (table === 'app_users' || table === 'user_permission_groups') return 'uzytkownicy-i-uprawnienia';
+  if (table === 'app_users') {
+    if (method === 'GET' && url.searchParams.get('select')?.replace(/\s/g, '') === 'id,username,name' && !url.searchParams.has('id')) return 'lista-autorow-wpisow';
+    return 'konta';
+  }
+  if (table === 'user_permission_groups' || table === 'permission_groups') return 'grupy-uprawnien';
+  if (table === 'audit_logs') return method === 'POST' ? 'zapis-audytu' : 'odczyt-audytu';
+  if (table === 'rpc/authenticate_user') return 'logowanie';
+  if (table === 'rpc/consume_security_rate_limit') return 'limit-logowania';
+  if (table === 'rpc/purge_original_inventory_erp_snapshots') return 'retencja-erp';
+  if (table === 'rpc/publish_original_inventory_search') return 'publikacja-kartotek';
+  if (table === 'rpc/save_material_planning_state') return 'zapis-planowania';
+  if (otherEndpoints.has(table)) return table;
   return 'pozostale-data-api';
 }
 
@@ -149,7 +186,9 @@ function createHourlyMeter(options: Options, hour: number, writing: AsyncLocalSt
   return async (input, init) => {
     const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
     if (url.origin !== options.origin || !url.pathname.startsWith('/rest/v1/')) return options.fetch(input, init);
-    const key = (scope.getStore() ?? other) + '/' + trafficOperation(url);
+    const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+    const context = scope.getStore();
+    const key = [context?.view ?? other, trafficOperation(url, method), context?.stage || 'pozostale', checkingSession.getStore() ? 'sesja' : 'operacja'].join('/');
     const trace: Transfer = { origin: url.origin, requests: 0, bytes: 0, chunks: 0, complete: false };
     const release = observeTransport();
     let response: Response;
@@ -157,7 +196,6 @@ function createHourlyMeter(options: Options, hour: number, writing: AsyncLocalSt
     catch (err) { release(); throw err; }
     try {
       const count = counters[key] ??= { responses: 0, known: 0, bodyBytes: 0, unknown: 0, decoded: 0, decodedBytes: 0 };
-      const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
       const length = response.headers.get('content-length');
       count.responses++;
       if (method === 'HEAD' || [204, 205, 304].includes(response.status) || !response.body) count.known++;

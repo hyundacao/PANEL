@@ -63,6 +63,7 @@ import type {
   Warehouse,
   YearlyReport
 } from './types';
+import { trafficHeaders } from '../supabase/trafficWindow.mjs';
 import { formatDate } from '../utils/format';
 import { withOriginalInventorySearchTimeout } from '../utils/originalInventorySearchTimeout';
 
@@ -106,6 +107,7 @@ const appRequest = async <T,>(
     method: 'POST',
     cache: 'no-store',
     signal,
+    headers: trafficHeaders(action),
     body: JSON.stringify({ action, payload })
   });
 

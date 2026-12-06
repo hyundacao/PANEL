@@ -1,3 +1,4 @@
+import { withSessionTraffic } from '@/lib/supabase/trafficMeter';
 import { createHmac, timingSafeEqual } from 'crypto';
 import type { NextResponse } from 'next/server';
 import type { AppUser } from '@/lib/api/types';
@@ -65,12 +66,12 @@ export const getAuthenticatedUser = async (
   if (!p) return { user: null, code: 'UNAUTHORIZED' };
   if (p.exp * 1000 <= Date.now()) return { user: null, code: 'SESSION_EXPIRED' };
   // Always check persisted revocation, including across serverless instances.
-  const [result, groups] = await Promise.all([
+  const [result, groups] = await withSessionTraffic(() => Promise.all([
     supabaseAdmin.from('app_users')
       .select('id, name, username, role, access, is_active, created_at, last_login, active_session_id')
       .eq('id', p.sub).maybeSingle(),
     loadUserGroupsByUserIds([p.sub])
-  ]);
+  ]));
   if (result.error) throw result.error;
   if (!result.data) return { user: null, code: 'UNAUTHORIZED' };
   const row = result.data as DbUserRow & { active_session_id: string | null };

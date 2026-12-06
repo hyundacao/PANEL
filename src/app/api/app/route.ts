@@ -6,7 +6,7 @@ import { PALLET_SET_SOURCE_TYPE, normalizePalletSets, refreshPalletSetCatalogNam
 import { addPalletInventory, updatePalletInventory, removePalletInventory } from '@/lib/planowanie-zapotrzebowania/palletInventoryServer';
 import { after, NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
-import { withTrafficSource } from '@/lib/supabase/trafficMeter';
+import { withActualTrafficAction, withTrafficSource } from '@/lib/supabase/trafficMeter';
 import { formatDate } from '@/lib/utils/format';
 import { isRegrindStatsWarehouse } from '@/lib/utils/regrindStats';
 import { expandTransferStatsRows, isActiveTransferForStats } from '@/lib/utils/transferCancellation';
@@ -9114,9 +9114,11 @@ async function handlePOST(request: NextRequest) {
       return NextResponse.json({ code: 'UNKNOWN_ACTION' }, { status: 400 });
     }
     ensureActionAccess(action, auth.user, body.payload);
-    const data = await handleAction(action, body.payload, auth.user);
-    await writeAuditLog(action, body.payload, data, auth.user);
-    return NextResponse.json(data ?? null);
+    return await withActualTrafficAction(action, async () => {
+      const data = await handleAction(action, body.payload, auth.user);
+      await writeAuditLog(action, body.payload, data, auth.user);
+      return NextResponse.json(data ?? null);
+    });
   } catch (error) {
     const code = errorCodeFromError(error);
     const status = statusCodeFromError(code);

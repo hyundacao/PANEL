@@ -34,7 +34,7 @@
 
 - Koszt diagnostyki: Log Query (skan logow) != PostgREST egress (wyslane dane). Do egress najpierw uzyj ponizszych sum SQL z licznika. Nie ponawiaj szerokich skanow Logs Explorer; do konkretnego bledu zawez projekt, przedzial minut i sciezke.
 
-- Pomiar egress: [licznik](<../../src/lib/supabase/trafficMeter.ts>), [doba 01.12 i raport godzinowy](<../diagnostyka-transferu-20261201.md>), [poprzedni pomiar](<../diagnostyka-transferu-20261130.md>). Tylko odpowiedzi serwerowego Data API; odrebne prefiksy, bez zmian danych biznesowych.
+- Pomiar egress: [licznik](<../../src/lib/supabase/trafficMeter.ts>), [07.12: przyczyna, sesja, autorzy i raport UTC](<../diagnostyka-transferu-20261207.md>), [doba 01.12 i raport godzinowy](<../diagnostyka-transferu-20261201.md>), [poprzedni pomiar](<../diagnostyka-transferu-20261130.md>). Tylko odpowiedzi serwerowego Data API; odrebne prefiksy, bez zmian danych biznesowych.
 
 - Wejscie: [supabase/CZYTAJ_NAJPIERW](<../../supabase/CZYTAJ_NAJPIERW.md>). Nie uruchamiaj plikow historycznych ani calej instalacji dla poprawki jednego parametru.
 - Moduly: [01](<../../supabase/01_konta_i_uprawnienia.sql>), [02](<../../supabase/02_magazyn_przemialow.sql>), [03](<../../supabase/03_przesuniecia_erp.sql>), [04](<../../supabase/04_spis_rzeczywisty_i_stany_erp.sql>), [05](<../../supabase/05_farby_i_tasmy.sql>), [06](<../../supabase/06_przygotowanie_produkcji.sql>), [07](<../../supabase/07_planowanie_zapotrzebowania.sql>), [08](<../../supabase/08_raporty.sql>), [09](<../../supabase/09_powiadomienia.sql>), [10](<../../supabase/10_zabezpieczenia.sql>), [11](<../../supabase/11_indeksy_kartotek.sql>).

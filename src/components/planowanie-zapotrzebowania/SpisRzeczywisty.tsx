@@ -14,6 +14,7 @@ import { getOriginalInventoryPalletSets, addOriginalInventoryPalletSet } from '@
 import { isPalletCount, palletSetError, palletSetFingerprint, palletSetTotals, palletInventoryError, parsePalletSource } from '@/lib/planowanie-zapotrzebowania/palletSets';
 
 import { type RefObject, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { duringWriteRefresh } from '@/lib/supabase/trafficWindow.mjs';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Cell } from 'exceljs';
 import {
@@ -1402,7 +1403,7 @@ export default function SpisRzeczywisty() {
   const addPalletMutation = useMutation({
     mutationFn: addOriginalInventoryPalletSet,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['spis-oryginalow'] });
+      duringWriteRefresh(() => queryClient.invalidateQueries({ queryKey: ['spis-oryginalow'] }));
       setForm((prev) => ({ ...prev, name: '', qty: '' }));
       selectedCatalogRef.current = { id: '', name: '' };
       setSelectedCatalogAliases([]);
@@ -1420,7 +1421,7 @@ export default function SpisRzeczywisty() {
   const addMutation = useMutation({
     mutationFn: addOriginalInventory,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['spis-oryginalow'] });
+      duringWriteRefresh(() => queryClient.invalidateQueries({ queryKey: ['spis-oryginalow'] }));
       setForm((prev) => ({ ...prev, name: '', qty: '' }));
       selectedCatalogRef.current = { id: '', name: '' };
       setSelectedCatalogAliases([]);
@@ -1442,7 +1443,7 @@ export default function SpisRzeczywisty() {
   const updateMutation = useMutation({
     mutationFn: updateOriginalInventory,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['spis-oryginalow'] });
+      duringWriteRefresh(() => queryClient.invalidateQueries({ queryKey: ['spis-oryginalow'] }));
       toast({ title: 'Zapisano zmiany', tone: 'success' });
     },
     onError: (err: Error) => {
@@ -1458,7 +1459,7 @@ export default function SpisRzeczywisty() {
   const removeEntryMutation = useMutation({
     mutationFn: removeOriginalInventory,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['spis-oryginalow'] });
+      duringWriteRefresh(() => queryClient.invalidateQueries({ queryKey: ['spis-oryginalow'] }));
       toast({ title: 'Usunieto wpis', tone: 'success' });
     },
     onError: (err: Error) => {
@@ -1500,7 +1501,7 @@ export default function SpisRzeczywisty() {
     mutationFn: saveOriginalInventorySiloEntry,
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['original-inventory-silo-entries', variables.dateKey] });
-      queryClient.invalidateQueries({ queryKey: ['spis-oryginalow'] });
+      duringWriteRefresh(() => queryClient.invalidateQueries({ queryKey: ['spis-oryginalow'] }));
       toast({ title: 'Zapisano spis silosa', tone: 'success' });
     },
     onError: (err: Error) => {
@@ -4096,7 +4097,7 @@ export default function SpisRzeczywisty() {
             </Card>
           )}
           {editingPalletBatchId && <PalletInventoryEditor key={editingPalletBatchId} batchId={editingPalletBatchId} entries={entries} warehouses={visibleWarehouses} readOnly={readOnly || entries.filter(entry => parsePalletSource(entry.sourceId)?.batchId === editingPalletBatchId).some(entry => entry.canModify !== true)}
-            onClose={() => setEditingPalletBatchId(null)} onSaved={() => { queryClient.invalidateQueries({ queryKey: ['spis-oryginalow'] }); toast({ title: 'Zaktualizowano cały wpis zestawu', tone: 'success' }); }} />}
+            onClose={() => setEditingPalletBatchId(null)} onSaved={() => { duringWriteRefresh(() => queryClient.invalidateQueries({ queryKey: ['spis-oryginalow'] })); toast({ title: 'Zaktualizowano cały wpis zestawu', tone: 'success' }); }} />}
         </TabsContent>
 
         <TabsContent value="kartoteki" className="hidden">
