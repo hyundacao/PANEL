@@ -478,15 +478,15 @@ function testApi() {
     materialAccess:'none',
     allowed:true,
     failWrite:false,
-    writeCount:0
+    writeCount:0, fullTaskReads:0
   };
   let sequence=0;
   const clone=value=>structuredClone(value);
   class Query {
     constructor(table) {this.table=table;this.filters=[];this.mode='select';}
-    select() {return this;}
+    select(fields) {this.fields=fields;return this;}
     eq(key,value) {this.filters.push(row=>key==='tasks' && typeof value==='string'
-      ? JSON.stringify(row[key])===value : row[key]===value);return this;}
+      ? JSON.stringify(row[key])===value : key==='notes->>toolroomParentId' ? row.notes?.toolroomParentId===value : row[key]===value);return this;}
     neq(key,value) {this.filters.push(row=>row[key]!==value);return this;}
     lt(key,value) {this.filters.push(row=>row[key]<value);return this;}
     gte(key,value) {this.filters.push(row=>row[key]>=value);return this;}
@@ -513,6 +513,8 @@ function testApi() {
       if(state.failWrite&&this.mode!=='select')return {data:null,error:new Error('Testowy błąd zapisu')};
       let result=table.filter(row=>this.filters.every(filter=>filter(row)));
       if(this.mode==='select') {
+        if(this.table==='przygotowanie_produkcji_tasks' && this.fields==='*' && this.ordering?.some(x=>x.key==='position_no')) state.fullTaskReads++;
+        if(this.fields==='task_key,kinds,parent:notes->>toolroomParentId') result=result.map(row=>({task_key:row.task_key,kinds:row.kinds,parent:row.notes?.toolroomParentId}));
         result.sort((left,right)=>{
           for(const {key,ascending} of this.ordering??[]) {
             const direction=left[key]<right[key]?-1:left[key]>right[key]?1:0;
@@ -592,6 +594,20 @@ const completeRestorationTask = async (api, task, date, team = 'mechanics') => {
 };
 const restorePayload = event => ({ action: 'restoreCompletedWork', sourceDate: event.planDate,
   taskId: event.taskId, eventId: event.id, team: event.team });
+
+test('comment on ordinary work reads the complete session once; a linked return retains its pre-sync', async () => {
+  const api=testApi(), day='2026-12-07';
+  const ordinary=restorationTask({id:'ordinary'}), linked=restorationTask({id:'linked',kinds:['forma-narzedziownia']});
+  assert.equal((await api.post({action:'savePlan',planDate:day,tasks:[ordinary,linked]})).status,200);
+  for(const [id,expected] of [[ordinary.id,1],[linked.id,2],[toolroom.toolroomReturnId(linked.id),2]]){
+    api.state.fullTaskReads=0;
+    const response=await api.post({action:'mutateTask',planDate:day,taskId:id,mutation:{setWorkComment:{team:'mechanics',text:'Nowy komentarz'}}});
+    assert.equal(response.status,200);
+    assert.equal((await response.json()).task.id,id);
+    assert.equal(api.state.fullTaskReads,expected,id);
+  }
+  assert.ok(api.db.przygotowanie_produkcji_history.length>0);
+});
 
 test('restoring current work returns it to pending, preserves other work and counts recompletion once', async context => {
   context.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-09-28T08:00:00Z') });

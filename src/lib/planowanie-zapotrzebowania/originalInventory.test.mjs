@@ -23,10 +23,12 @@ function database(catalog, entries, options = {}) {
     eq(key, value) { this.filters.push(row => row[key] === value); return this; }
     gte(key, value) { this.filters.push(row => new Date(row[key]) >= new Date(value)); return this; }
     lte(key, value) { this.filters.push(row => new Date(row[key]) <= new Date(value)); return this; }
+    lt(key, value) { this.filters.push(row => new Date(row[key]) < new Date(value)); return this; }
     order(key) { this.orders.push(key); return this; }
     range(from, to) { this.bounds = [from, to]; return this; }
     then(a, b) { return this.run().then(a, b); }
     async run() {
+      if (this.table === 'planning_inventory_catalog_hints') return {error:{code:'PGRST202'}};
       calls.push({ table: this.table, bounds: this.bounds, orders: this.orders });
       if (options.failTable === this.table && this.bounds[0] >= 1000) return { error: new Error('LATER_PAGE_FAILED'), data: null };
       const rows = tables[this.table].filter(row => this.filters.every(filter => filter(row))).sort((a, b) => {
@@ -37,7 +39,7 @@ function database(catalog, entries, options = {}) {
         error: null, count: this.count && !options.unknownCount ? rows.length : null };
     }
   }
-  return { db: { from: table => new Query(table) }, calls };
+  return { db: { from: table => new Query(table), rpc: name => new Query(name) }, calls };
 }
 
 test('inventory resolves full ERP indices beyond the first 1000 catalog rows', async () => {

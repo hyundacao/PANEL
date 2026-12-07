@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { Module, createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import * as reference from './productionTaskReference.ts';
+import * as readWindow from './originalInventoryReadWindow.ts';
 import * as scopes from '../planowanie-zapotrzebowania/stateScopes.ts';
 import * as retention from '../planowanie-zapotrzebowania/historyRetention.ts';
 const require = createRequire(import.meta.url);
@@ -36,6 +37,7 @@ function planningApi() {
     '@/lib/planowanie-zapotrzebowania/historyRetention': retention,
     '@/lib/utils/productionTaskReference': reference,
     '@/lib/utils/originalInventorySpisSearch': {},
+    '@/lib/utils/originalInventoryReadWindow': readWindow,
     '@/lib/utils/originalInventoryM10Indices': {},
     '@/lib/utils/originalInventoryCatalogRegister': {},
     '@/lib/utils/originalInventoryCatalogRegisterServer': {},

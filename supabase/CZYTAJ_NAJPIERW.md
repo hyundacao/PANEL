@@ -4,6 +4,10 @@ To jedyny bieżący katalog SQL. Każdy plik można wkleić i uruchomić **w ca�
 
 ## Kolejność
 
+### Kody materiałów dnia w planowaniu
+
+Na działającej bazie uruchom tylko [15_kody_materialow_dnia.sql](15_kody_materialow_dnia.sql). Dodaje odczyt dla serwera, bez zmian danych, wyszukiwarki spisu i SQL 14. Bez funkcji planowanie nadal działa z poprzednim odczytem katalogu. Cofnięcie aplikacji nie wymaga zmiany bazy.
+
 ### Mniejszy transfer przy odczycie spisu
 
 Na bazie z SQL 12 wykonaj tylko [14_odczyt_pozycji_spisu.sql](14_odczyt_pozycji_spisu.sql) i wdroz kod. Dodaje indeks do pomocniczej tabeli oraz funkcje odczytu tylko dla serwera. Bez aktualnej projekcji lub SQL 14 kod nadal odczyta katalog dotychczasowa metoda. Nie zmienia danych spisu, regul wyszukiwania ani SQL 13 przy zapisie. Cofniecie aplikacji nie wymaga usuwania indeksu.

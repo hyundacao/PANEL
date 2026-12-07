@@ -14,6 +14,7 @@ import {
   type ProductCatalogSearchMode
 } from '@/lib/planowanie-zapotrzebowania/productCatalogSearch';
 import { getOriginalInventorySpisIndex2 } from '@/lib/utils/originalInventorySpisSearch';
+import { inventoryCalendar } from '@/lib/utils/originalInventoryReadWindow';
 import { linkOriginalInventoryM10Indices } from '@/lib/utils/originalInventoryM10Indices';
 import { applyOriginalInventoryCatalogRegister } from '@/lib/utils/originalInventoryCatalogRegister';
 import { readOriginalInventoryCatalogRegister, CATALOG_REGISTER_MODULE_ID } from '@/lib/utils/originalInventoryCatalogRegisterServer';
@@ -269,7 +270,7 @@ const queryOriginalInventoryEntries = async (from: string, to: string) => {
   const rows: Array<{ id: string; at: string; warehouse_id: string; name: string; qty: number; unit: string | null; source_type: string | null }> = [];
   for (let offset = 0; ; offset += PRODUCT_CATALOG_PAGE_SIZE) {
     const { data, error } = await supabaseAdmin.from('original_inventory_entries')
-      .select('id, at, warehouse_id, name, qty, unit, source_type').gte('at', from).lte('at', to)
+      .select('id, at, warehouse_id, name, qty, unit, source_type').gte('at', from).lt('at', to)
       .order('id', { ascending: true }).range(offset, offset + PRODUCT_CATALOG_PAGE_SIZE - 1);
     if (error) throw error;
     rows.push(...(data ?? []));
@@ -277,18 +278,39 @@ const queryOriginalInventoryEntries = async (from: string, to: string) => {
   }
 };
 
+type HintRow = { name: string; index_code: string | null; warehouse_code: string | null };
+
+const readInventoryHints = async (names: string[]): Promise<HintRow[]> => {
+  if (!names.length) return [];
+  // Only a candidate filter: the existing name comparison and warehouse preference decide the code.
+  const keys = [...new Set(names.map(name => normalizeName(name).replace(/[^a-z0-9]/g, '')))];
+  const rows: HintRow[] = [];
+  for (let offset = 0; ; offset += PRODUCT_CATALOG_PAGE_SIZE) {
+    const { data, error } = await supabaseAdmin.rpc('planning_inventory_catalog_hints', { p_keys: keys })
+      .select('name,index_code,warehouse_code').order('name').order('id')
+      .range(offset, offset + PRODUCT_CATALOG_PAGE_SIZE - 1);
+    if (error?.code === 'PGRST202' || error?.code === '42883') return queryProductCatalogRows();
+    if (error) throw error;
+    if (!Array.isArray(data)) throw new Error('Invalid planning inventory hints response');
+    rows.push(...data);
+    if (data.length < PRODUCT_CATALOG_PAGE_SIZE) return rows;
+  }
+};
+
 const loadOriginalInventory = async (dateKey: string) => {
   const requestedDate = /^\d{4}-\d{2}-\d{2}$/.test(dateKey) ? dateKey : warsawDateKey();
-  const center = new Date(`${requestedDate}T12:00:00.000Z`);
-  const from = new Date(center.getTime() - 36 * 60 * 60 * 1000).toISOString();
-  const to = new Date(center.getTime() + 36 * 60 * 60 * 1000).toISOString();
-  const [{ data: warehouses, error: warehouseError }, entries, catalog] = await Promise.all([
+  const calendar = inventoryCalendar('Europe/Warsaw');
+  const from = calendar.start(requestedDate);
+  const to = calendar.start(calendar.shift(requestedDate, 1));
+  const [{ data: warehouses, error: warehouseError }, entries] = await Promise.all([
     supabaseAdmin.from('warehouses').select('id, name').eq('is_active', true),
-    queryOriginalInventoryEntries(from, to),
-    queryProductCatalogRows()
+    queryOriginalInventoryEntries(from, to)
   ]);
   if (warehouseError) throw warehouseError;
   const warehouseNames = new Map((warehouses ?? []).map((row) => [String(row.id), String(row.name ?? '')]));
+  const names = entries.filter(row => inventoryAreaId(row.warehouse_id, warehouseNames.get(String(row.warehouse_id)), row.source_type))
+    .map(row => row.name).filter(name => normalizeName(name));
+  const catalog = await readInventoryHints(names);
   const catalogCodes = new Map<string, { code: string; warehouseCode: string }>();
   (catalog ?? []).forEach((row) => {
     const key = normalizeName(row.name);

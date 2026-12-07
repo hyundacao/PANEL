@@ -76,7 +76,7 @@ test('browser API forwards import freshness token to later searches and catalog 
   const token = 'e47d8d87-0c1a-4d4e-9bba-123456789abc';
   vm.runInNewContext(compile(readFileSync(apiPath, 'utf8')), {
     module: mod, exports: mod.exports, FormData, File,
-    require: (name) => name.startsWith('.') ? require(fileURLToPath(new URL(`${name}.ts`, apiPath))) : require(name),
+    require: (name) => name.startsWith('.') ? require(fileURLToPath(new URL(name.endsWith('.mjs') ? name : `${name}.ts`, apiPath))) : require(name),
     fetch: async (url, options) => {
       requests.push({ url, options });
       if (holdSearch) return new Promise(() => {});

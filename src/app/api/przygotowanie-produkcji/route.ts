@@ -1168,6 +1168,22 @@ const clearToolroomParentStartupProgress = async (
   throw new Error('Nie udało się wycofać gotowości po cofnięciu powrotu formy. Spróbuj ponownie.');
 };
 
+const commentNeedsToolroomSync = async (sessionId: string, taskId: string) => {
+  if (toolroomParentId({ id: taskId, notes: {} })) return true;
+  // Older returns can have a nonstandard key and only identify their parent in notes.
+  const [family, legacy] = await Promise.all([
+    supabaseAdmin.from('przygotowanie_produkcji_tasks').select('task_key,kinds,parent:notes->>toolroomParentId')
+      .eq('session_id', sessionId).in('task_key', [taskId, toolroomReturnId(taskId)]),
+    supabaseAdmin.from('przygotowanie_produkcji_tasks').select('task_key')
+      .eq('session_id', sessionId).eq('notes->>toolroomParentId', taskId).limit(1)
+  ]);
+  if (family.error) throw family.error;
+  if (legacy.error) throw legacy.error;
+  const row = family.data?.[0];
+  return family.data?.length !== 1 || row?.task_key !== taskId || Boolean(row.parent)
+    || !Array.isArray(row.kinds) || row.kinds.includes('forma-narzedziownia') || Boolean(legacy.data?.length);
+};
+
 const syncToolroomReturns = async (sessionId: string, userName: string) => {
   const readRows = () => supabaseAdmin.from('przygotowanie_produkcji_tasks')
     .select('*').eq('session_id', sessionId).order('position_no');
@@ -2012,7 +2028,9 @@ async function handlePOST(request: NextRequest) {
       if (sessionError) throw sessionError;
       if (!session) return NextResponse.json({ code: 'NO_PLAN' }, { status: 409 });
 
-      await syncToolroomReturns(session.id, access.user.name);
+      if (!hasExactlyKeys(body.mutation, ['setWorkComment']) || await commentNeedsToolroomSync(session.id, body.taskId)) {
+        await syncToolroomReturns(session.id, access.user.name);
+      }
 
       for (let attempt = 0; attempt < 6; attempt += 1) {
         const { data: currentRow, error: readError } = await supabaseAdmin

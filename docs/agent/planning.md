@@ -24,6 +24,8 @@
 
 ## Zapis I Wplyw
 
+- Synchronizacja strefy: `loadOriginalInventory` czyta dobe Warszawy i kody tylko dla nazw z tego dnia (SQL 15). Kandydaci zachowuja kolejnosc name/id; wybor kodu po nazwie nadal po stronie aplikacji. Bez funkcji dziala stary odczyt. Nie dotyczy podpowiedzi.
+
 - Ekran -> [usePlanningAutosave](<../../src/lib/planowanie-zapotrzebowania/usePlanningAutosave.ts>) -> [silnik](<../../src/lib/planowanie-zapotrzebowania/autosave.ts>) -> [API GET/PUT](<../../src/app/api/planowanie-zapotrzebowania/route.ts>) -> `material_planning_state` przez RPC `save_material_planning_state`.
 - Duze zapisy: [saveTransport](<../../src/lib/planowanie-zapotrzebowania/saveTransport.ts>) kompresuje JSON; [saveBody.server](<../../src/lib/planowanie-zapotrzebowania/saveBody.server.ts>) autoryzuje i limituje rozpakowanie; stary JSON, rewizje/scalanie bez zmian.
 - [draftCache](<../../src/lib/planowanie-zapotrzebowania/draftCache.ts>): IndexedDB z migracja/fallbackiem localStorage. Sukces kopii dopiero po transakcji.
