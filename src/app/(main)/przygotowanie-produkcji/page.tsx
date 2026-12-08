@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { duringStocktakeMeasurement } from '@/lib/supabase/trafficWindow.mjs';
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -963,6 +963,7 @@ export default function PrzygotowanieProdukcjiPage() {
   const [reportPeriod, setReportPeriod] = useState<'week' | 'month' | 'all'>('month');
   const [importing, setImporting] = useState(false);
   const [loadingSavedPlan, setLoadingSavedPlan] = useState(true);
+  const [loadedPlanDate, setLoadedPlanDate] = useState('');
   const [preparationAccess, setPreparationAccess] = useState<ReturnType<typeof normalizePreparationAccess> | null>(null);
   const [accessLoadError, setAccessLoadError] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved');
@@ -977,7 +978,7 @@ export default function PrzygotowanieProdukcjiPage() {
   const [manualTaskText, setManualTaskText] = useState('');
   const [manualTaskDueDate, setManualTaskDueDate] = useState('');
   const [workPlanStatus, setWorkPlanStatus] = useState<'open' | 'done'>('open');
-  const [recentCompleted, setRecentCompleted] = useState<ProductionCompletedWork[]>([]);
+  const queryClient = useQueryClient();
   const [restoringWorkId, setRestoringWorkId] = useState<string | null>(null);
   const restoreWorkInFlightRef = useRef(false);
   const [manualTaskHall, setManualTaskHall] = useState<ProductionHallAssignment>('');
@@ -1058,6 +1059,18 @@ export default function PrzygotowanieProdukcjiPage() {
   const visibleWorkPlanTeams = teamOptions.filter((team) => visibleWorkPlanTeamIds.includes(team.id) && (isPreparationAdmin || grantedTeamIds.includes(team.id)));
   const hasSeparateCompletedView = workPlanView === 'work-plan-technology' && visibleWorkPlanTeams.length > 0;
   const showArchivedWork = hasSeparateCompletedView && workPlanStatus === 'done';
+  const completedDayAvailable = isRecentProductionHistoryDate(selectedPlanDate, todayPlanDate);
+  const completedQueryKey = ['preparation-completed-work', currentUser?.id, isPreparationAdmin, grantedTeamIds, todayPlanDate] as const;
+  const completedQuery = useQuery<ProductionCompletedWork[]>({
+    queryKey: completedQueryKey,
+    enabled: activeView === 'work-plan' && showArchivedWork && completedDayAvailable,
+    queryFn: async ({ signal }) => {
+      const response = await fetch('/api/przygotowanie-produkcji?recentCompleted=1&byCompletionDay=1', { cache: 'no-store', signal });
+      if (!response.ok) throw new Error('Nie udało się wczytać wykonanych prac.');
+      return (await response.json()).completed;
+    },
+    staleTime: 30_000, refetchOnWindowFocus: false, retry: 1
+  });
   const queueWorkPlanTeams = visibleWorkPlanTeams.filter(team => !showArchivedWork || keepsProductionCompletedWorkInQueue(team.id));
   const selectedManualTaskTeams = manualTaskTeams.filter((team) => visibleWorkPlanTeamIds.includes(team));
   const showTaskReferences = activeView === 'work-plan' && queueWorkPlanTeams.some(team => isProductionTaskReferenceTeam(team.id));
@@ -1181,6 +1194,8 @@ export default function PrzygotowanieProdukcjiPage() {
           setProcessEngineerRoster(roster);
           setProcessEngineerDrafts(roster.map((engineer, index) => ({ ...engineer, id: `engineer-${index}-${engineer.name}`, originalName: engineer.name })));
         }
+        if (data.session?.session_date && data.session.session_date !== selectedPlanDate) return;
+        setLoadedPlanDate(selectedPlanDate);
         if (!data.session) {
           sessionVersionRef.current = '';
           setFileName('');
@@ -1189,7 +1204,6 @@ export default function PrzygotowanieProdukcjiPage() {
           setMachineForms({});
           return;
         }
-        if (data.session.session_date && data.session.session_date !== selectedPlanDate) return;
         sessionVersionRef.current = data.syncVersion ?? data.session.updated_at ?? '';
         setFileName(data.session.file_name ?? '');
         setSheetName(data.session.plan_sheet ?? '');
@@ -1267,16 +1281,6 @@ export default function PrzygotowanieProdukcjiPage() {
       .then((data) => setHistory(data.history ?? []))
       .catch(() => undefined);
   }, [activeView, preparationAccess?.isAdmin]);
-
-  useEffect(() => {
-    if (activeView !== 'work-plan' || !showArchivedWork) return;
-    let active = true;
-    fetch('/api/przygotowanie-produkcji?recentCompleted=1', { cache: 'no-store' })
-      .then(response => response.ok ? response.json() as Promise<{ completed: ProductionCompletedWork[] }> : Promise.reject())
-      .then(data => { if (active) setRecentCompleted(data.completed ?? []); })
-      .catch(() => undefined);
-    return () => { active = false; };
-  }, [activeView, showArchivedWork]);
 
   useEffect(() => {
     if (!preparationAccess?.isAdmin || loadingSavedPlan) return;
@@ -1714,33 +1718,26 @@ export default function PrzygotowanieProdukcjiPage() {
   );
   const activeTasks = useMemo(() => tasks.filter((task) => task.isCurrentPlan && task.station && task.planGroup !== 'planned' && !isPanelGroupHeader(task)), [tasks]);
   const visibleCompleted = useMemo(() => {
+    if (!showArchivedWork || !completedDayAvailable || loadedPlanDate !== selectedPlanDate) return [];
     const local = tasks.flatMap(task => productionWorkEvents(task.notes)
-      .filter(event => {
-        const date = new Date(event.completedAt);
-        return !Number.isNaN(date.getTime()) && getWarsawProductionPlanDate(date) === selectedPlanDate;
-      })
       .map(event => ({ ...event, taskId: task.id, station: task.station, detail: task.detail, planDate: selectedPlanDate })));
-    return mergeProductionCompletedWork(recentCompleted, local)
-      .filter(item => isRecentProductionHistoryDate(item.planDate, todayPlanDate) && visibleWorkPlanTeamIds.includes(item.team as Team)
+    return mergeProductionCompletedWork(completedQuery.data ?? [], local)
+      .filter(item => {
+        const at = new Date(item.completedAt);
+        return Number.isFinite(at.getTime()) && getWarsawProductionPlanDate(at) === selectedPlanDate;
+      })
+      .filter(item => visibleWorkPlanTeamIds.includes(item.team as Team)
         && !keepsProductionCompletedWorkInQueue(item.team as Team)
         && (isPreparationAdmin || grantedTeamIds.includes(item.team as Team)))
       .sort((left, right) => right.completedAt.localeCompare(left.completedAt));
-  }, [recentCompleted, tasks, selectedPlanDate, todayPlanDate, visibleWorkPlanTeamIds, isPreparationAdmin, grantedTeamIds]);
-  const completedHistoryDays = useMemo(() => {
-    const days = new Map<string, ProductionWorkHistoryRow[]>();
-    for (const item of visibleCompleted) {
-      const rows = days.get(item.planDate) ?? [];
-      rows.push({
+  }, [completedQuery.data, tasks, selectedPlanDate, loadedPlanDate, completedDayAvailable, showArchivedWork, visibleWorkPlanTeamIds, isPreparationAdmin, grantedTeamIds]);
+  const completedRows = useMemo(() => visibleCompleted.map((item): ProductionWorkHistoryRow => ({
         id: item.id, station: item.station, detail: item.detail, team: teamLabel(item.team as Team),
         work: [...new Set(kindsForTeam({ kinds: item.kinds as WorkKind[] }, item.team as Team))]
           .map(kind => workKinds.find(option => option.id === kind)?.label ?? kind).join(', '),
         status: 'done', completedAt: item.completedAt, completedBy: item.completedBy,
-        restore: item.taskId ? { taskId: item.taskId, eventId: item.id, sourceDate: item.planDate, team: item.team as Team } : undefined
-      });
-      days.set(item.planDate, rows);
-    }
-    return [...days].map(([date, rows]) => ({ date, rows }));
-  }, [visibleCompleted]);
+        restore: item.taskId && item.planDate === selectedPlanDate ? { taskId: item.taskId, eventId: item.id, sourceDate: item.planDate, team: item.team as Team } : undefined
+  })), [visibleCompleted, selectedPlanDate]);
   const canRestoreHistoryWork = (row: ProductionWorkHistoryRow) => Boolean(row.restore
     && (isPreparationAdmin || grantedTeamIds.includes(row.restore.team)));
   const restoreHistoryWork = async (row: ProductionWorkHistoryRow) => {
@@ -1755,7 +1752,7 @@ export default function PrzygotowanieProdukcjiPage() {
     setSaveState('saving');
     try {
       const restored = await apiRequest<{ planDate: string }>({ action: 'restoreCompletedWork', ...row.restore });
-      setRecentCompleted(current => current.filter(event => event.id !== row.restore?.eventId));
+      queryClient.setQueryData<ProductionCompletedWork[]>(completedQueryKey, current => current?.filter(event => event.id !== row.restore?.eventId));
       setWorkPlanStatus('open');
       const query = new URLSearchParams(searchParams.toString());
       query.set('date', restored.planDate);
@@ -2195,6 +2192,9 @@ export default function PrzygotowanieProdukcjiPage() {
         {loadingSavedPlan ? 'Wczytywanie planu i uprawnień…' : accessLoadError ?? 'Nie udało się ustalić zakresu dostępu.'}
       </Card>
     </div>;
+  }
+  if (activeView === 'work-plan' && loadedPlanDate !== selectedPlanDate) {
+    return <Card className="p-6 text-sm text-dim"><p role="status">Wczytywanie planu dla wybranego dnia…</p></Card>;
   }
 
   return (
@@ -2723,22 +2723,17 @@ export default function PrzygotowanieProdukcjiPage() {
             {activeView === 'work-plan' && showArchivedWork && <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-semibold text-title">Wykonane prace</h2>
-                <span className="text-sm text-dim">Ostatnie 7 dni</span>
+                <span className="text-sm text-dim">{selectedPlanDateLabel} · Pozycje: {completedRows.length}</span>
               </div>
-              {completedHistoryDays.length === 0
-                ? <EmptyState title="Brak wykonanych prac" description="Brak wykonanych zadań z ostatnich 7 dni." />
-                : completedHistoryDays.map(day => {
-                  const dateLabel = new Date(`${day.date}T12:00:00Z`).toLocaleDateString('pl-PL', {
-                    weekday: 'long', day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC'
-                  });
-                  return <section className="space-y-4" key={day.date}>
-                    <div className="flex flex-wrap items-center gap-2 border-y border-border bg-surface2 px-4 py-3">
-                      <h3 className="font-bold text-title">{dateLabel}</h3><Badge>Pozycje: {day.rows.length}</Badge>
-                    </div>
-                    <WorkHistoryBoard rows={day.rows} teams={visibleWorkPlanTeams} emptyLabel="Brak wykonanych prac."
-                      onRestore={row => void restoreHistoryWork(row)} canRestore={canRestoreHistoryWork} restoringId={restoringWorkId} />
-                  </section>;
-                })}
+              {completedQuery.isError && completedDayAvailable && <button type="button" className="text-sm text-[var(--brand)]" onClick={() => void completedQuery.refetch()}>Nie udało się wczytać historii. Ponów odczyt</button>}
+              {completedRows.length === 0
+                ? (!completedDayAvailable && selectedPlanDate < todayPlanDate
+                  ? <EmptyState title="Brak szczegółów dla tego dnia" description="Szczegóły wykonanych prac są dostępne przez 7 dni." />
+                  : completedDayAvailable && completedQuery.isPending ? <p role="status">Wczytywanie wykonanych prac…</p>
+                  : completedDayAvailable && completedQuery.isError ? null
+                  : <EmptyState title="Brak wykonanych prac" description="Brak wykonanych zadań w wybranym dniu." />)
+                : <WorkHistoryBoard rows={completedRows} teams={visibleWorkPlanTeams} emptyLabel="Brak wykonanych prac."
+                    onRestore={row => void restoreHistoryWork(row)} canRestore={canRestoreHistoryWork} restoringId={restoringWorkId} />}
             </section>}
             {activeView === 'work-plan' && visibleWorkPlanTeams.length === 0 && <EmptyState title="Brak przypisanych sekcji" description="Administrator nie przypisał temu kontu żadnej sekcji przygotowania produkcji." />}
             {activeView === 'work-plan' && queueWorkPlanTeams.length > 0 && <div className="production-queues grid w-full gap-2 text-[11px] lg:grid-cols-3">{queueWorkPlanTeams.map((team) => {
@@ -2750,7 +2745,7 @@ export default function PrzygotowanieProdukcjiPage() {
                 if (!isProductionCompletionVisibleOnDate(
                   team.id,
                   productionTeamCompletion(task, team.id),
-                  todayPlanDate,
+                  selectedPlanDate,
                   task.notes[PRODUCTION_LEGACY_COMPLETION_DAY_NOTE]
                 )) return false;
                 return !(task.kinds.length === 1 && task.kinds[0] === 'przeglad-a' && ['mechanics', 'distribution', 'technician'].includes(team.id));

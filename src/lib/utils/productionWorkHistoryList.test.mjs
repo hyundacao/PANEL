@@ -64,8 +64,7 @@ test('completed history reuses the pending queue columns and green cards with au
   assert.match(html, /datetime="2026-09-28T09:14:36Z"/i);
   assert.equal(html.includes('role="table"'), false);
   assert.equal(html.includes('role="columnheader"'), false);
-  assert.ok(page.includes('completedHistoryDays.map(day =>'));
-  assert.ok(page.includes('days.get(item.planDate)'));
+  assert.ok(page.includes('<WorkHistoryBoard rows={completedRows}'));
 });
 
 test('each team has its own history column and completion sorting does not change source records', () => {

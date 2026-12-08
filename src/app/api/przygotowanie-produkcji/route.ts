@@ -1271,6 +1271,7 @@ async function handleGET(request: NextRequest) {
     }
     if (recentCompletedOnly) {
       const today = todayKey();
+      const byCompletionDay = request.nextUrl.searchParams.get('byCompletionDay') === '1';
       const { data: recentHistory, error: recentError } = await supabaseAdmin
         .from('przygotowanie_produkcji_history')
         .select('plan_date, tasks')
@@ -1297,16 +1298,19 @@ async function handleGET(request: NextRequest) {
             events.push({ id, team, kinds: Array.isArray(task.kinds) ? task.kinds : [], completedAt: value.completedAt, completedBy: String(value.completedBy ?? '') });
           }
           for (const event of events) {
-            if (event.revertedAt) continue;
             if (!responseAccess.isAdmin && !responseAccess.teams.includes(event.team as typeof responseAccess.teams[number])) continue;
             const completedAt = new Date(event.completedAt);
-            if (Number.isNaN(completedAt.getTime()) || getWarsawProductionPlanDate(completedAt) !== planDate
-              || !isRecentProductionHistoryDate(planDate, today)) continue;
+            if (Number.isNaN(completedAt.getTime())) continue;
+            const eventDay = getWarsawProductionPlanDate(completedAt);
+            if (!isRecentProductionHistoryDate(eventDay, today) || (!byCompletionDay && eventDay !== planDate)) continue;
+            // A carried copy must not replace the record (including a reversal) from the completion day.
+            if (eventDay !== planDate && completed.has(event.id)) continue;
             completed.set(event.id, { ...event, taskId: task.id, station: String(task.station ?? ''), detail: String(task.detail ?? ''), planDate });
           }
         }
       }
-      return NextResponse.json({ completed: [...completed.values()].sort((left, right) => right.completedAt.localeCompare(left.completedAt)) });
+      return NextResponse.json({ completed: [...completed.values()].filter(item => !item.revertedAt)
+        .sort((left, right) => right.completedAt.localeCompare(left.completedAt)) });
     }
     const planDate = resolveProductionPlanDate(request.nextUrl.searchParams.get('date'));
     if (!planDate || planDate === PROCESS_ENGINEERS_SETTINGS_DATE) return invalidPlanDate();

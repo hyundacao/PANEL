@@ -854,6 +854,29 @@ test('recent completions exclude old and future days even when only a few produc
   assert.equal((await (await api.get('?recentCompleted=1')).json()).completed.length, 0);
 });
 
+test('selected sessions do not mix plans; a late completion belongs to the actual day', async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-08T10:00:00Z') });
+  const api = testApi();
+  for (const [planDate, id] of [['2026-12-07', 'monday'], ['2026-12-08', 'tuesday']]) {
+    const task = { ...toolroomSource(), id, kinds: ['zmiana-formy'], teams: ['mechanics'], notes: {}, teamProgress: {}, done: false };
+    assert.equal((await api.post({ action: 'savePlan', planDate, tasks: [task] })).status, 200);
+  }
+  const get = async query => (await api.get(query)).json();
+  assert.deepEqual((await get('?date=2026-12-07')).tasks.map(t => t.id), ['monday']);
+  assert.deepEqual((await get('?date=2026-12-08')).tasks.map(t => t.id), ['tuesday']);
+  assert.deepEqual((await get('?date=2026-12-06')).tasks, []);
+  assert.equal((await api.post({ action: 'mutateTask', planDate: '2026-12-07', taskId: 'monday',
+    mutation: { setTeamDone: { team: 'mechanics', done: true } } })).status, 200);
+  const query = '?recentCompleted=1&byCompletionDay=1';
+  const events = (await get(query)).completed;
+  assert.deepEqual(events.map(e => [e.taskId, e.planDate, planDates.getWarsawProductionPlanDate(new Date(e.completedAt))]),
+    [['monday', '2026-12-07', '2026-12-08']]);
+  assert.deepEqual((await get('?recentCompleted=1')).completed, []);
+  api.state.isAdmin = false;
+  api.state.preparationTeams = ['graphics'];
+  assert.deepEqual((await get(query)).completed, []);
+});
+
 test('calendar week cleanup preserves older chart numbers and leaves recent details intact', async context => {
   context.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-09-28T09:00:00Z') });
   const api = testApi();
@@ -1601,7 +1624,7 @@ test('all preparation assignments disappear next day while the previous report s
   const history=await (await api.get('?history=1')).json();
   assert.deepEqual(taskLifecycle.summarizeProductionDay(history.history.find(entry=>entry.plan_date===day).tasks,day),reportBefore);
   const page=readFileSync(fileURLToPath(new URL('../../app/(main)/przygotowanie-produkcji/page.tsx',import.meta.url)),'utf8');
-  assert.match(page,/isProductionCompletionVisibleOnDate\(\s*team\.id,\s*productionTeamCompletion\(task, team\.id\),\s*todayPlanDate,/);
+  assert.match(page,/isProductionCompletionVisibleOnDate\(\s*team\.id,\s*productionTeamCompletion\(task, team\.id\),\s*selectedPlanDate,/);
 });
 
 test('legacy partial completions are kept on the original day instead of copied into tomorrow', async (context) => {

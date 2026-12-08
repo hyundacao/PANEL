@@ -20,6 +20,7 @@
 - Sam komentarz: `commentNeedsToolroomSync` sprawdza powiazania po kluczu i starych notatkach. Pelny odczyt po zapisie nadal sluzy do synchronizacji i historii; przy powiazanych zadaniach pozostaje tez odczyt przed zapisem.
 
 - Glowny endpoint GET/POST obsluguje sesje i akcje zadan; osobiste zadania i podglad maja osobne endpointy. Nie przenos ich do `api/app` bez potrzeby.
+- Plan pracy: "Do zrobienia" uzywa sesji wybranej daty; "Wykonane" filtruje po warszawskiej dacie completedAt. recentCompleted z byCompletionDay uwzglednia wykonania z innego planu; planDate nadal wskazuje zrodlo, nie dzien wykonania. Retencja i przywracanie bez zmian.
 - Zadania osobiste: [polling](<../../src/components/production-preparation/personalTasksPolling.ts>) co 30 s tylko na widocznej karcie; po powrocie odczyt bez nakladania zapytan.
 - Tabele: `przygotowanie_produkcji_sessions`, `przygotowanie_produkcji_tasks`, `przygotowanie_produkcji_history`. [SQL 06](<../../supabase/06_przygotowanie_produkcji.sql>).
 - `ensureRecurringTaskInstances`: otwarcie sprawdza samo `task_key`; pelny rekord tylko do synchronizacji zmienionej definicji. Reset dnia nie usuwa historii ani cyklicznych.

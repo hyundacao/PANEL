@@ -9,6 +9,7 @@ import * as workPlan from './productionWorkPlan.ts';
 import * as toolroom from './productionToolroomTasks.ts';
 import * as progress from './productionWorkProgress.ts';
 import * as lifecycle from './productionTaskLifecycle.ts';
+import { getWarsawProductionPlanDate } from './productionPlanDate.ts';
 import { matchesProductionPlanStation } from './productionPlanSearch.ts';
 import { accessFixtureSource, declaration, findNode, makeTask, pageSource, planFixtureSource, sampleTasks } from './productionPlanView.fixture.mjs';
 
@@ -64,6 +65,29 @@ test('process-engineer columns prioritize additional work and retain due-date, a
   assert.deepEqual(Array.from(queues.get('Engineer 1'), task => task.id), ['additional', 'recurring', 'production']);
   assert.deepEqual(Array.from(queues.get('Engineer 2'), task => task.id), ['other-assignee']);
   assert.equal(JSON.stringify(tasks), before);
+});
+
+test('completed tab switches by Warsaw completion date, not the source plan or the previous response', () => {
+  const event = (id, planDate, completedAt, team = 'mechanics') => ({ id, taskId: id, planDate, completedAt, team, kinds: [] });
+  const archive = [
+    event('seven', '2026-12-07', '2026-12-07T21:59:59Z'),
+    event('late', '2026-12-06', '2026-12-06T23:00:00Z'),
+    event('eight', '2026-12-07', '2026-12-07T23:00:00Z'),
+    event('restricted', '2026-12-07', '2026-12-07T12:00:00Z', 'graphics'),
+    event('undone', '2026-12-07', '2026-12-07T12:00:00Z')
+  ];
+  const notes = lifecycle.appendProductionWorkEvent({}, { ...archive[4], completedBy: 'Test', revertedAt: '2026-12-07T13:00:00Z' });
+  const list = (selectedPlanDate, loadedPlanDate = selectedPlanDate) => Array.from(compile(
+    declaration('visibleCompleted') + ' export const items = visibleCompleted;', {
+      ...progress, ...lifecycle, getWarsawProductionPlanDate, selectedPlanDate, loadedPlanDate,
+      completedDayAvailable: true, showArchivedWork: true, visibleWorkPlanTeamIds: ['mechanics', 'graphics'],
+      isPreparationAdmin: false, grantedTeamIds: ['mechanics'], completedQuery: { data: archive },
+      tasks: [{ ...makeTask('undone', 'WTR 1'), notes }], useMemo: fn => fn()
+    }).items, item => item.id);
+  assert.deepEqual(list('2026-12-07'), ['seven', 'late']);
+  assert.deepEqual(list('2026-12-08'), ['eight']);
+  assert.deepEqual(list('2026-12-07', '2026-12-08'), []);
+  assert.deepEqual(list('2026-12-05'), []);
 });
 
 test('URL normalization does not redirect a mechanic away from the plan', () => {
