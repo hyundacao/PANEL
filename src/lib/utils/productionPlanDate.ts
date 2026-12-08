@@ -20,6 +20,12 @@ export const getWarsawProductionPlanDate = (now = new Date()) => {
   return `${part('year')}-${part('month')}-${part('day')}`;
 };
 
+export const shiftProductionPlanDate = (date: string, days: number) => {
+  const shifted = new Date(`${date}T12:00:00Z`);
+  shifted.setUTCDate(shifted.getUTCDate() + days);
+  return shifted.toISOString().slice(0, 10);
+};
+
 export const resolveProductionPlanDate = (value: unknown) => {
   const requested = String(value ?? '').trim();
   if (!requested) return getWarsawProductionPlanDate();

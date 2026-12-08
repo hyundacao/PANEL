@@ -9,7 +9,7 @@ import * as workPlan from './productionWorkPlan.ts';
 import * as toolroom from './productionToolroomTasks.ts';
 import * as progress from './productionWorkProgress.ts';
 import * as lifecycle from './productionTaskLifecycle.ts';
-import { getWarsawProductionPlanDate } from './productionPlanDate.ts';
+import { getWarsawProductionPlanDate, shiftProductionPlanDate } from './productionPlanDate.ts';
 import { matchesProductionPlanStation } from './productionPlanSearch.ts';
 import { accessFixtureSource, declaration, findNode, makeTask, pageSource, planFixtureSource, sampleTasks } from './productionPlanView.fixture.mjs';
 
@@ -24,6 +24,38 @@ function compile(source, context = {}) {
 
 const { resolveView } = compile(accessFixtureSource);
 const access = (teams = [], isAdmin = false) => ({ isAdmin, teams, materialAccess: 'none' });
+
+test('workday shortcuts use calendar days across month and Polish clock changes', () => {
+  assert.equal(shiftProductionPlanDate('2026-03-29', -1), '2026-03-28');
+  assert.equal(shiftProductionPlanDate('2026-10-25', 1), '2026-10-26');
+  assert.equal(shiftProductionPlanDate('2026-12-31', 1), '2027-01-01');
+});
+
+test('a manual assignment uses the loaded workday for both the date note and the plan save', async () => {
+  const selectedPlanDate = '2026-12-09';
+  const writes = [], visible = [], closed = [];
+  const options = {
+    ...lifecycle, manualTaskText: 'Sprawdz WTR 50', selectedManualTaskTeams: ['mechanics'],
+    loadedPlanDate: selectedPlanDate, selectedPlanDate, saveState: 'saved', tasks: [],
+    canAssignManualTaskHall: false, fileName: 'Plan.xlsx', sheetName: 'Plan',
+    sessionVersionRef: { current: '' }, setSaveError() {}, setSaveState() {},
+    apiRequest: async payload => { writes.push(payload); return { session: {} }; },
+    setTasks: value => visible.push(value), setManualTaskText() {}, setManualTaskHall() {},
+    setManualTaskTeams() {}, setShowManualTaskForm: value => closed.push(value)
+  };
+  const run = overrides => compile(declaration('savePlan') + declaration('addManualTask') +
+    ' export const add = addManualTask;', { ...options, ...overrides }).add();
+  await run({ loadedPlanDate: '2026-12-08' });
+  assert.equal(writes.length, 0);
+  await run({ apiRequest: async () => { throw new Error('test'); } });
+  assert.equal(visible.length, 0);
+  assert.equal(closed.length, 0);
+  await run({});
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].planDate, selectedPlanDate);
+  assert.equal(lifecycle.productionTaskDueDate(writes[0].tasks[0].notes), selectedPlanDate);
+  assert.deepEqual(closed, [false]);
+});
 
 test('mechanic can open the production plan without becoming an administrator', () => {
   for (const view of [null, 'plan']) {

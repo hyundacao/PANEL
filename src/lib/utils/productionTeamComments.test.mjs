@@ -1284,6 +1284,27 @@ test('toolroom selections cannot target cancelled, foreign-day or non-production
   assert.equal(api.db.przygotowanie_produkcji_tasks.filter(row => row.task_key.startsWith('toolroom-return:')).length, 0);
 });
 
+test('assigning the same station and task key ahead of time does not change yesterday or today', async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-08T10:00:00Z') });
+  const api = testApi();
+  const dates = ['2026-12-07', '2026-12-08', '2026-12-09'];
+  const read = async date => (await (await api.get('?date=' + date)).json()).tasks;
+  for (const date of dates) {
+    const task = { ...toolroomSource(), id: 'Plan-12', station: 'WTR 50', detail: 'MOTOR BRACKET',
+      teams: [], kinds: [], notes: {}, teamProgress: {}, done: false };
+    assert.equal((await api.post({ action: 'savePlan', planDate: date, fileName: 'Plan.xlsx', sheetName: 'Plan', tasks: [task] })).status, 200);
+  }
+  for (const [i, team] of ['mechanics', 'process', 'graphics'].entries()) {
+    assert.equal((await api.post({ action: 'mutateTask', planDate: dates[i], taskId: 'Plan-12',
+      mutation: { addTeams: [team] } })).status, 200);
+  }
+  for (const [i, team] of ['mechanics', 'process', 'graphics'].entries()) {
+    assert.deepEqual((await read(dates[i])).map(t => t.teams), [[team]]);
+  }
+  context.mock.timers.setTime(Date.parse('2026-12-09T05:00:00Z'));
+  assert.deepEqual((await read(dates[2])).map(t => t.teams), [['graphics']]);
+});
+
 test('API loads and edits the selected production day without changing another day', async () => {
   const api=testApi();
   const third={...toolroomSource(),detail:'PLAN 3 WRZEŚNIA',kinds:['rozruch'],teams:['process'],notes:{}};

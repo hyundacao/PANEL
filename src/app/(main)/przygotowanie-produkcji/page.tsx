@@ -24,7 +24,7 @@ import type { PreparationMaterialAccess } from '@/lib/api/types';
 import { useUiStore } from '@/lib/store/ui';
 import { defaultTeamComments, normalizeTeamComments, productionMetricsForTask, teamCommentForTask, type ProductionTeam, type TeamComment, type TeamComments } from '@/lib/utils/productionTeamComments';
 import { cn } from '@/lib/utils/cn';
-import { getWarsawProductionPlanDate, isProductionPlanDate } from '@/lib/utils/productionPlanDate';
+import { getWarsawProductionPlanDate, isProductionPlanDate, shiftProductionPlanDate } from '@/lib/utils/productionPlanDate';
 import { PRODUCTION_LEGACY_COMPLETION_DAY_NOTE, PRODUCTION_TASK_DUE_DATE_NOTE, isProductionCompletionVisibleOnDate, isRecentProductionHistoryDate, mergeProductionCompletedWork, productionKindOwner, productionKindsForNewWork, productionTaskDoneOnDate, productionTaskDueDate, productionWorkEvents, summarizeProductionDay, type ProductionCompletedWork, type ProductionDaySummary } from '@/lib/utils/productionTaskLifecycle';
 import { matchesProductionPlanStation } from '@/lib/utils/productionPlanSearch';
 import { PRODUCTION_RESTORED_WORK_PREFIX } from '@/lib/utils/productionWorkRestore';
@@ -932,15 +932,28 @@ const mergeImportedTasks = (
 
 export default function PrzygotowanieProdukcjiPage() {
   const searchParams = useSearchParams();
-  const pathname = usePathname();
-  const router = useRouter();
-  const currentUser = useUiStore((state) => state.user);
   const [liveTodayDate, setLiveTodayDate] = useState(getWarsawProductionPlanDate);
+  const [workPlanStatus, setWorkPlanStatus] = useState<'open' | 'done'>('open');
+  useEffect(() => {
+    const timer = window.setInterval(() => setLiveTodayDate(getWarsawProductionPlanDate()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const requestedPlanDate = searchParams.get('date');
   const selectedPlanDate = isProductionPlanDate(requestedPlanDate)
     ? requestedPlanDate
     : liveTodayDate;
-  const todayPlanDate = liveTodayDate;
+  return <ProductionDay key={selectedPlanDate} selectedPlanDate={selectedPlanDate} todayPlanDate={liveTodayDate}
+    workPlanStatus={workPlanStatus} setWorkPlanStatus={setWorkPlanStatus} />;
+}
+
+function ProductionDay({ selectedPlanDate, todayPlanDate, workPlanStatus, setWorkPlanStatus }: {
+  selectedPlanDate: string; todayPlanDate: string;
+  workPlanStatus: 'open' | 'done'; setWorkPlanStatus: (status: 'open' | 'done') => void;
+}) {
+  const searchParams = useSearchParams();
+  const pathname = usePathname();
+  const router = useRouter();
+  const currentUser = useUiStore((state) => state.user);
   const selectedPlanDateLabel = useMemo(
     () => new Date(`${selectedPlanDate}T12:00:00`).toLocaleDateString('pl-PL', {
       weekday: 'long',
@@ -976,17 +989,11 @@ export default function PrzygotowanieProdukcjiPage() {
   const [expandedPlannedTasks, setExpandedPlannedTasks] = useState<string[]>([]);
   const [showManualTaskForm, setShowManualTaskForm] = useState(false);
   const [manualTaskText, setManualTaskText] = useState('');
-  const [manualTaskDueDate, setManualTaskDueDate] = useState('');
-  const [workPlanStatus, setWorkPlanStatus] = useState<'open' | 'done'>('open');
   const queryClient = useQueryClient();
   const [restoringWorkId, setRestoringWorkId] = useState<string | null>(null);
   const restoreWorkInFlightRef = useRef(false);
   const [manualTaskHall, setManualTaskHall] = useState<ProductionHallAssignment>('');
   const [manualTaskTeams, setManualTaskTeams] = useState<Team[]>([]);
-  useEffect(() => {
-    const timer = window.setInterval(() => setLiveTodayDate(getWarsawProductionPlanDate()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
   const [processEngineerRoster, setProcessEngineerRoster] = useState<ProcessEngineerRosterEntry[]>(defaultProcessEngineerRoster);
   const [processEngineerDrafts, setProcessEngineerDrafts] = useState<ProcessEngineerDraft[]>([]);
   const [editingProcessEngineers, setEditingProcessEngineers] = useState(false);
@@ -1551,9 +1558,9 @@ export default function PrzygotowanieProdukcjiPage() {
     );
     closeDistributionCommentEditor();
   };
-  const addManualTask = () => {
+  const addManualTask = async () => {
     const detail = manualTaskText.trim();
-    if (!detail || selectedManualTaskTeams.length === 0 || (manualTaskDueDate && !isProductionPlanDate(manualTaskDueDate))) return;
+    if (!detail || selectedManualTaskTeams.length === 0 || loadedPlanDate !== selectedPlanDate || saveState === 'saving') return;
     const nextTasks = [...tasks, {
       id: `zadanie-reczne-${Date.now()}`,
       isCurrentPlan: false,
@@ -1567,7 +1574,7 @@ export default function PrzygotowanieProdukcjiPage() {
       teams: selectedManualTaskTeams,
       notes: {
         ...(canAssignManualTaskHall && manualTaskHall ? { [PRODUCTION_HALL_NOTE]: manualTaskHall } : {}),
-        ...(manualTaskDueDate ? { [PRODUCTION_TASK_DUE_DATE_NOTE]: manualTaskDueDate } : {})
+        [PRODUCTION_TASK_DUE_DATE_NOTE]: selectedPlanDate
       },
       teamProgress: {},
       done: false,
@@ -1577,13 +1584,12 @@ export default function PrzygotowanieProdukcjiPage() {
       dryer: '',
       temperature: ''
     }];
+    if (!await savePlan(nextTasks, fileName, sheetName)) return;
     setTasks(nextTasks);
     setManualTaskText('');
-    setManualTaskDueDate('');
     setManualTaskHall('');
     setManualTaskTeams([]);
     setShowManualTaskForm(false);
-    void savePlan(nextTasks, fileName, sheetName);
   };
   const canEditWorkKind = (task: Task, kind: WorkKind) => {
     if (!isToolroomWorkKind(kind)) return isPreparationAdmin;
@@ -2193,7 +2199,7 @@ export default function PrzygotowanieProdukcjiPage() {
       </Card>
     </div>;
   }
-  if (activeView === 'work-plan' && loadedPlanDate !== selectedPlanDate) {
+  if ((activeView === 'work-plan' || activeView === 'plan' || activeView === 'material') && loadedPlanDate !== selectedPlanDate) {
     return <Card className="p-6 text-sm text-dim"><p role="status">Wczytywanie planu dla wybranego dnia…</p></Card>;
   }
 
@@ -2561,17 +2567,14 @@ export default function PrzygotowanieProdukcjiPage() {
                     value={selectedPlanDate}
                   />
                 </label>
-                {selectedPlanDate !== todayPlanDate && (
-                  <Button
-                    className="min-h-11 px-4"
-                    disabled={changingPlanDateDisabled}
-                    onClick={() => selectPlanDate(todayPlanDate)}
-                    type="button"
-                    variant="outline"
-                  >
-                    Dzisiaj
-                  </Button>
-                )}
+                <div className="flex flex-wrap gap-1" role="group" aria-label="Dzień roboczy">
+                  {(['Wczoraj', 'Dzisiaj', 'Jutro'] as const).map((label, index) => {
+                    const date = shiftProductionPlanDate(todayPlanDate, index - 1);
+                    return <Button key={label} type="button" className="min-h-11 px-3" aria-pressed={selectedPlanDate === date}
+                      disabled={changingPlanDateDisabled} variant={selectedPlanDate === date ? 'primaryEmber' : 'outline'}
+                      onClick={() => selectPlanDate(date)}>{label}</Button>;
+                  })}
+                </div>
               </div>
             </div>
           </Card>
@@ -2599,7 +2602,7 @@ export default function PrzygotowanieProdukcjiPage() {
                 </SelectField>
               </div>
               <Button className="min-h-12 whitespace-normal" disabled={!selectedSheetName || importing || readingWorkbook || loadingSavedPlan || saveState === 'saving'} onClick={() => void importSelectedSheet()} type="button" variant="primaryEmber">
-                <Upload className="mr-2 h-4 w-4 shrink-0" />{importing ? 'Wczytywanie arkusza...' : 'Wczytaj wybrany arkusz'}
+                <Upload className="mr-2 h-4 w-4 shrink-0" />{importing ? 'Wczytywanie arkusza...' : `Wczytaj plan na ${selectedPlanDate.split('-').reverse().join('.')}`}
               </Button>
               <Button aria-label="Anuluj wybór pliku" className="h-12 w-12 p-0" disabled={importing} onClick={cancelPlanImport} title="Anuluj wybór pliku" type="button" variant="outline"><X className="h-4 w-4" /></Button>
             </div>
@@ -2712,10 +2715,7 @@ export default function PrzygotowanieProdukcjiPage() {
               {stationReference.isError && <button className="inline-flex min-h-11 items-center gap-2 text-xs text-[var(--brand)]" onClick={() => void stationReference.refetch()} type="button"><RotateCcw className="h-4 w-4" />Ponów odczyt przypisania stanowisk</button>}
             </div>}
             {activeView === 'work-plan' && isPreparationAdmin && <Card className="border-border bg-surface2 p-3"><div className="flex items-center justify-between gap-3"><div><p className="font-semibold text-title">Zadania dodatkowe</p><p className="mt-0.5 text-xs text-dim">Dodaj pracę niezwiązaną z konkretnym planem lub maszyną.</p></div><Button className="min-h-9 shrink-0 px-3 py-2 text-xs" onClick={() => setShowManualTaskForm((current) => !current)} type="button" variant="outline"><Plus className="mr-1.5 h-3.5 w-3.5" />Dodaj zadanie</Button></div>{showManualTaskForm && <div className="mt-3 grid gap-2 border-t border-border pt-3 lg:grid-cols-[minmax(0,1fr)_auto]"><textarea className="min-h-20 w-full resize-y rounded-lg border border-border bg-bg px-3 py-2 text-sm text-title outline-none focus:border-[rgba(255,122,0,0.65)]" onChange={(event) => setManualTaskText(event.target.value)} placeholder="Np. Posprzątać magazyn lub przekazać formę do narzędziowni" value={manualTaskText} /><div className="space-y-2">{canAssignManualTaskHall && <TaskHallSelect value={manualTaskHall} onChange={setManualTaskHall} />}<div className="grid grid-cols-2 gap-1.5">{visibleWorkPlanTeams.map((team) => <label className={cn('flex min-h-9 items-center gap-2 rounded border border-border px-2 text-xs font-semibold text-dim', manualTaskTeams.includes(team.id) && 'border-[rgba(255,122,0,0.85)] bg-[rgba(255,122,0,0.12)] text-title')} key={team.id}><input checked={manualTaskTeams.includes(team.id)} onChange={() => setManualTaskTeams((current) => current.includes(team.id) ? current.filter((item) => item !== team.id) : [...current, team.id])} type="checkbox" />{team.label}</label>)}</div><div className="flex justify-end gap-2"><Button className="min-h-9 px-3 py-2 text-xs" onClick={() => { setShowManualTaskForm(false); setManualTaskText(''); setManualTaskTeams([]); }} type="button" variant="ghost">Anuluj</Button><Button className="min-h-9 px-3 py-2 text-xs" disabled={!manualTaskText.trim() || selectedManualTaskTeams.length === 0} onClick={addManualTask} type="button" variant="primaryEmber">Dodaj</Button></div></div></div>}</Card>}
-            {activeView === 'work-plan' && isPreparationAdmin && showManualTaskForm && <label className="block max-w-xs text-xs font-semibold text-dim">Termin zadania dodatkowego
-              <Input className="mt-1" type="date" min={todayPlanDate} value={manualTaskDueDate} onChange={event => setManualTaskDueDate(event.target.value)} />
-              <span className="mt-1 block font-normal">Puste pole oznacza bieżący dzień.</span>
-            </label>}
+            {activeView === 'work-plan' && isPreparationAdmin && showManualTaskForm && <p className="text-sm text-dim">Dzień zadania: {selectedPlanDateLabel}</p>}
             {activeView === 'work-plan' && hasSeparateCompletedView && <div className="flex items-center gap-2 border-b border-border pb-3" role="group" aria-label="Status prac">
               <Button type="button" variant={workPlanStatus === 'open' ? 'primaryEmber' : 'outline'} onClick={() => setWorkPlanStatus('open')}>Do zrobienia</Button>
               <Button type="button" variant={workPlanStatus === 'done' ? 'primaryEmber' : 'outline'} onClick={() => setWorkPlanStatus('done')}>Wykonane</Button>
