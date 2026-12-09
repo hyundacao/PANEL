@@ -32,6 +32,7 @@ UI: `/planowanie-zapotrzebowania?view=spis`. [Stary adres](<../../src/app/(main)
 - SQL 12: triggery/atomowa publikacja (`WHERE ordinal > 0`); brak projekcji: fallback + `after` raz/30 s/generacje/proces. RPC 2 s, klient 10 s. Bez LIMIT; JS: `inventoriedNames` przed limitem 24. Przy zawezaniu: RPC z pustymi terminami sprawdza generacje; serwer filtruje zgodna pule (do 2048/tryb).
 - [Spis](<../../src/lib/utils/originalInventoryReadWindow.ts>): lokalny dzien; [raport](<../../src/lib/utils/originalInventoryReport.ts>): 4 pasujace daty, 60 dni na klik XLSX; nazwy historyczne na zadanie.
 - Tabele: `original_inventory_catalog`, `original_inventory_entries`, `original_inventory_erp_snapshots`, `original_inventory_silos`, `original_inventory_silo_entries`. Rzeczywisty spis != stan ERP.
+- ERP: oba indeksy; `tableErpReference` to podglad wg nazwy/JM.
 - Pary indeksow i lista zablokowanych sa rowniez w `material_planning_state`, ID `original-inventory-catalog-register`. Nie zakladaj obecnosci kolumny `index_code2` w produkcji tylko dlatego, ze jest SQL 11.
 - SQL 13: zapis/edycja spisu sprawdza wersje rejestru; pelny odczyt przy zmianie, braku kopii lub RPC. Ten sam resolver, bez zmian podpowiedzi.
 - Zablokowane kartoteki wypadaja z biezacego wyboru; historia i stare ID nie sa kasowane. `catalogIds` i `previousNames` podtrzymuja odwolania.

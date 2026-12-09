@@ -233,8 +233,9 @@ test('selecting a suggestion retains its full ERP index and editing the name cle
     qtyInputRef: { current: null }
   };
   vm.runInNewContext(compile(`module.exports = { select: ${initializer('applyNameSuggestionToForm')}, commit: ${initializer('applyNameToForm')} };`), context);
-  context.module.exports.select({ name: grateName, indexCode: '1598-7', catalogId: 'catalog-grate', catalogIds: ['catalog-grate','catalog-grate-legacy'], unit: 'szt.' });
+  context.module.exports.select({ name: grateName, indexCode: '1598-7', indexCode2: 'ALT-1598', catalogId: 'catalog-grate', catalogIds: ['catalog-grate','catalog-grate-legacy'], unit: 'szt.' });
   assert.equal(selected.indexCode, '1598-7');
+  assert.equal(selected.indexCode2, 'ALT-1598');
   assert.deepEqual(aliases,['catalog-grate','catalog-grate-legacy']);
   context.module.exports.commit(grateName);
   assert.equal(selected.indexCode, '1598-7');
@@ -472,6 +473,36 @@ const baseProps = {
 };
 const render = (props = {}) => renderToStaticMarkup(React.createElement(SpisErpAvailability, { ...baseProps, ...props }));
 
+test('selected basket shows available ERP immediately, and distinguishes table-only balances from confirmed stock', () => {
+  const form = { name: 'KOSZ STUDZIENKI RYNNY 01826', unit: 'szt.' };
+  const selected = { ...form, indexCode: '1826', indexCode2: '1826' };
+  const stock = { ...form, indexCode: '1826', realQty: 3500, availableQty: 3480 };
+  const preview = (rows, selectedErpMaterial = selected, overrides = {}) => {
+    const mod = { exports: {} };
+    const scope = {
+      module: mod, exports: mod.exports, require, SpisErpAvailability, matchOriginalInventoryErpStock, normalizeCatalogNameKey, normalizeOriginalInventoryIndex,
+      useMemo: fn => fn(), form, selectedErpMaterial, resolvedErpMaterial: undefined, matchedExisting: { ...form, total: 3380 },
+      erpSnapshotEntries: rows, effectiveErpSnapshotEntries: rows, needsErpCatalogIdentity: true,
+      spisDate: baseProps.date, isErpSnapshotPending: false, isErpSnapshotError: false, erpSnapshotMigrationRequired: false,
+      isErpMaterialPending: true, isErpMaterialError: false, isGrindTasksPending: false, isGrindTasksError: false, ...overrides
+    };
+    const selectors = ['erpSnapshotMap','selectedErpIndex','matchedErpSnapshot','tableErpReference','needsErpHintIdentity'];
+    vm.runInNewContext(compile(selectors.map(key => `const ${key} = ${initializer(key)};`).join('\n') +
+      `module.exports = (${availabilityNode});`), scope);
+    return renderToStaticMarkup(mod.exports).replace(/<[^>]+>/g, '');
+  };
+  assert.equal(preview([stock]), 'ERP — 3480 szt.');
+  assert.equal(preview([stock], { ...selected, indexCode: 'PRIMARY' }), 'ERP — 3480 szt.', 'selected index 2 before catalog lookup');
+  const other = { ...stock, indexCode: 'INNY' };
+  assert.match(preview([other]), /wg nazwy w tabeli \(indeks INNY\) — 3480 szt\./);
+  assert.match(preview([{...other, availableQty: 0}]), /— 0 szt\./);
+  assert.match(preview([other], selected, {isGrindTasksPending: true}), /Wczytywanie danych ERP/);
+  for (const rows of [[other, {...other, indexCode:'INNY-2'}], [{...other,unit:'kg'}], [{...other,unit:'kg'},other]]) {
+    assert.match(preview(rows, selected, {isErpMaterialPending:false}), /nie pozwalają potwierdzić stanu/);
+  }
+  assert.match(preview([{...other, name:'FW-KOSZ STUDZIENKI RYNNY (01826)'}], selected, {isErpMaterialPending:false}), /Brak danych ERP/);
+});
+
 test('a cold Spis tab loads ERP for its day and grinding reservations without visiting reports', async () => {
   let calls = 0;
   const options = optionsFor(erpKey, 'spis', '2026-09-28', async (date) => {
@@ -671,7 +702,7 @@ test('actual Spis JSX wires snapshot, date, loading states and both retry reques
     matchedErpSnapshot: baseProps.snapshot, erpSnapshotEntries: [baseProps.snapshot],
     isErpSnapshotPending: false, isErpSnapshotError: true, erpSnapshotMigrationRequired: false,
     isGrindTasksPending: false, isGrindTasksError: false,
-    needsErpCatalogIdentity: true, isErpMaterialPending: false, isErpMaterialError: false,
+    needsErpCatalogIdentity: true, needsErpHintIdentity: true, tableErpReference: null, matchedExisting: null, isErpMaterialPending: false, isErpMaterialError: false,
     refetchErpSnapshot: () => { erpRetries++; },
     refetchGrindTasks: () => { reservationRetries++; },
     refetchErpMaterial: () => { identityRetries++; }
@@ -694,7 +725,7 @@ test('the actual hint waits for identity resolution and offers retry when that l
       matchedErpSnapshot: null, erpSnapshotEntries: [grateStock()],
       isErpSnapshotPending: false, isErpSnapshotError: false, erpSnapshotMigrationRequired: false,
       isGrindTasksPending: false, isGrindTasksError: false,
-      needsErpCatalogIdentity: true, isErpMaterialPending: !failed, isErpMaterialError: failed
+      needsErpCatalogIdentity: true, needsErpHintIdentity: true, tableErpReference: null, matchedExisting: null, isErpMaterialPending: !failed, isErpMaterialError: failed
     });
     const html = renderToStaticMarkup(mod.exports);
     assert.match(html, failed ? /Spróbuj ponownie/ : /Wczytywanie danych ERP/);

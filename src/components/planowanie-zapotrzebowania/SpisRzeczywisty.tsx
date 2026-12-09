@@ -1000,7 +1000,7 @@ export default function SpisRzeczywisty() {
   const [inventoryModeOverride, setInventoryModeOverride] = useState<'pieces' | 'pallets' | null>(null);
   const [selectedCatalogId, setSelectedCatalogId] = useState('');
   const [selectedCatalogAliases, setSelectedCatalogAliases] = useState<string[]>([]);
-  const [selectedErpMaterial, setSelectedErpMaterial] = useState<{ name: string; indexCode: string | null } | null>(null);
+  const [selectedErpMaterial, setSelectedErpMaterial] = useState<Pick<OriginalInventoryNameSuggestion, 'name' | 'indexCode' | 'indexCode2'> | null>(null);
   const selectedCatalogRef = useRef({ id: '', name: '' });
   const [selectedPalletSetId, setSelectedPalletSetId] = useState('');
   const [editingPalletBatchId, setEditingPalletBatchId] = useState<string | null>(null);
@@ -2231,18 +2231,34 @@ export default function SpisRzeczywisty() {
     selectedCatalogRef.current = { id: resolvedErpMaterial.id, name };
     setSelectedCatalogAliases(resolvedErpMaterial.catalogIds ?? []);
     setSelectedCatalogId(resolvedErpMaterial.id);
-    setSelectedErpMaterial({ name, indexCode: resolvedErpMaterial.indexCode ?? null });
+    setSelectedErpMaterial({ name, indexCode: resolvedErpMaterial.indexCode ?? null, indexCode2: resolvedErpMaterial.indexCode2 ?? null });
     setForm((current) => current.name === form.name && current.unit === form.unit
       ? { ...current, name }
       : current);
     void queryClient.invalidateQueries({ queryKey: ['spis-oryginalow'] });
   }, [resolvedErpMaterial, form.name, form.unit, queryClient]);
-  const matchedErpSnapshot = matchOriginalInventoryErpStock(effectiveErpSnapshotEntries, {
+  const matchedErpSnapshot = useMemo(() => matchOriginalInventoryErpStock(effectiveErpSnapshotEntries, {
     name: form.name,
     unit: form.unit,
     indexCode: selectedErpIndex || resolvedErpMaterial?.indexCode,
-    indexCode2: resolvedErpMaterial?.indexCode2
-  }, normalizeCatalogNameKey);
+    indexCode2: (selectedErpMaterial?.name === form.name && selectedErpMaterial.indexCode2) || resolvedErpMaterial?.indexCode2
+  }, normalizeCatalogNameKey), [effectiveErpSnapshotEntries, form.name, form.unit, selectedErpIndex, selectedErpMaterial, resolvedErpMaterial]);
+  const tableErpReference = useMemo(() => {
+    if (matchedErpSnapshot || !matchedExisting || selectedErpMaterial?.name !== form.name) return null;
+    const key = normalizeCatalogNameKey(form.name);
+    const row = erpSnapshotMap.get(key);
+    if (!row) return null;
+    const sources = effectiveErpSnapshotEntries.filter(entry => normalizeCatalogNameKey(entry.name) === key);
+    const first = sources[0];
+    if (!first || sources.some(entry =>
+      normalizeOriginalInventoryIndex(entry.indexCode) !== normalizeOriginalInventoryIndex(first.indexCode) ||
+      normalizeOriginalInventoryIndex(entry.indexCode2) !== normalizeOriginalInventoryIndex(first.indexCode2)
+    ) || !matchOriginalInventoryErpStock(sources, { name: form.name, unit: form.unit }, normalizeCatalogNameKey)) return null;
+    // This is the table's balance, not a confirmed link between two catalog indices.
+    return { availableQty: row.availableQty, unit: row.unit, sourceIndex: first.indexCode || first.indexCode2 || '' };
+  }, [effectiveErpSnapshotEntries, erpSnapshotMap, form.name, form.unit, matchedErpSnapshot, matchedExisting, selectedErpMaterial]);
+  const needsErpHintIdentity = needsErpCatalogIdentity && !tableErpReference &&
+    !(matchedErpSnapshot && selectedErpMaterial?.name === form.name && (selectedErpMaterial.indexCode || selectedErpMaterial.indexCode2));
   const existingNameSuggestions = useMemo<OriginalInventoryNameSuggestion[]>(
     () =>
       !catalogRestrictions ? [] : [...palletSets.filter((set) => set.active && !palletSetError(set) && !set.components.some(part => blockedCatalogIds.has(part.catalogId))).flatMap((set) => {
@@ -2306,7 +2322,7 @@ export default function SpisRzeczywisty() {
     setForm((prev) => ({ ...prev, name: rawName, qty: materialChanged && inventoryMode === 'pallets' ? '' : prev.qty }));
   };
   const applyNameSuggestionToForm = (suggestion: OriginalInventoryNameSuggestion) => {
-    setSelectedErpMaterial({ name: suggestion.name, indexCode: suggestion.indexCode });
+    setSelectedErpMaterial({ name: suggestion.name, indexCode: suggestion.indexCode, indexCode2: suggestion.indexCode2 });
     selectedCatalogRef.current = { id: suggestion.catalogId ?? '', name: suggestion.name };
     setSelectedCatalogAliases(suggestion.catalogIds ?? []);
     setSelectedCatalogId(suggestion.catalogId ?? '');
@@ -3654,10 +3670,12 @@ export default function SpisRzeczywisty() {
                 <SpisErpAvailability
                   name={form.name}
                   date={spisDate}
-                  snapshot={matchedErpSnapshot}
+                  snapshot={matchedErpSnapshot ?? tableErpReference}
+                  tableSourceIndex={tableErpReference?.sourceIndex}
+                  hasTableRow={Boolean(matchedExisting && erpSnapshotMap.has(normalizeCatalogNameKey(form.name)))}
                   hasSnapshot={erpSnapshotEntries.length > 0}
-                  loading={isErpSnapshotPending || (needsErpCatalogIdentity && isErpMaterialPending)}
-                  error={isErpSnapshotError || (needsErpCatalogIdentity && isErpMaterialError)}
+                  loading={isErpSnapshotPending || (needsErpHintIdentity && isErpMaterialPending)}
+                  error={isErpSnapshotError || (needsErpHintIdentity && isErpMaterialError)}
                   migrationRequired={erpSnapshotMigrationRequired}
                   reservationsLoading={isGrindTasksPending}
                   reservationsError={isGrindTasksError}
