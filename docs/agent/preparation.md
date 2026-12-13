@@ -26,6 +26,7 @@
 - Tabele: `przygotowanie_produkcji_sessions`, `przygotowanie_produkcji_tasks`, `przygotowanie_produkcji_history`. [SQL 06](<../../supabase/06_przygotowanie_produkcji.sql>).
 - `ensureRecurringTaskInstances`: otwarcie sprawdza samo `task_key`; pelny rekord tylko do synchronizacji zmienionej definicji. Reset dnia nie usuwa historii ani cyklicznych.
 - Kolejki: `productionWorkQueueForTeam` daje pierwszenstwo otwartym zadaniom dodatkowym; wykonane zostaja na koncu. `processTasksByEngineer` korzysta z tej samej kolejnosci. To uklad widoku, nie zmiana dat, uprawnien ani zapisu zadan.
+- Na dole kolumny `visibleQueue` pokazuje niewykonane anulowane prace danego dzialu poza licznikiem i kopia kolumny. Administrator edytuje i przywraca przez `toggleKind`. `mergeImportedTasks` anuluje przy wypadnieciu z planu, nie ponawia anulowania pracy przywroconej poza planem; `ensureUniqueTaskIds` zachowuje klucze istniejacych prac i powrotow.
 - Podglad -> `productionTaskReference` -> `material_planning_state`: wspolna biblioteka i opublikowane projekcje planow uzytkownikow. To rzeczywista zaleznosc od [planowania](<planning.md>), nie niezalezna kopia technologii.
 - Zmiany przypisan technologii/haly w planowaniu sprawdz takze w `reference API`; zmiany komentarzy sprawdz w [uprawnieniach](<security-data.md>).
 

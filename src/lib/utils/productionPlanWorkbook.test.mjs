@@ -228,6 +228,27 @@ test('reimport still cancels missing assigned work and restores it when the deta
   assert.deepEqual(restored.teams, missing.teams);
 });
 
+test('a different index in the same row keeps the old assignment editable and an off-plan restore survives reimport', () => {
+  const h = createHarness();
+  const source = readProductionPlanWorkbook(makeWorkbook(), 'plan.xlsx');
+  const row = h.parseTasks(readProductionPlanSheet(source, 'Tuesday'), 'Tuesday')[0];
+  const old = { ...row, detail: 'DETAL (101)', kinds: ['rozruch'], teams: ['process'],
+    notes: { process: 'Uwaga', processAssignee: 'Tester' } };
+  const replacement = { ...row, detail: 'DETAL (102)' };
+  const [current, cancelled] = h.mergeImportedTasks([replacement], [old], {});
+  assert.equal(cancelled.id, old.id);
+  assert.notEqual(current.id, cancelled.id);
+  assert.equal(current.teams.length, 0);
+  assert.equal(cancelled.isCurrentPlan, false);
+  assert.ok(cancelled.kinds.includes('anulowane'));
+  assert.deepEqual(cancelled.notes, old.notes);
+  const restored = { ...cancelled, detail: 'DETAL (103)', kinds: ['rozruch'] };
+  const next = h.mergeImportedTasks([replacement], [current, restored], {});
+  assert.equal(next.length, 2);
+  assert.deepEqual(next[1], restored);
+  assert.equal(next[0].teams.length, 0);
+});
+
 test('reimport still protects manual, recurring and planned work from automatic cancellation', () => {
   const h = createHarness();
   const current = h.parseTasks(readProductionPlanSheet(readProductionPlanWorkbook(makeWorkbook(), 'plan.xlsx'), 'Tuesday'), 'Tuesday')[0];

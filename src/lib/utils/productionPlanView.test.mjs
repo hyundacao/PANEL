@@ -11,7 +11,7 @@ import * as progress from './productionWorkProgress.ts';
 import * as lifecycle from './productionTaskLifecycle.ts';
 import { getWarsawProductionPlanDate, shiftProductionPlanDate } from './productionPlanDate.ts';
 import { matchesProductionPlanStation } from './productionPlanSearch.ts';
-import { accessFixtureSource, declaration, findNode, makeTask, pageSource, planFixtureSource, sampleTasks } from './productionPlanView.fixture.mjs';
+import { accessFixtureSource, declaration, findNode, makeTask, pageSource, planExpression, planFixtureSource, sampleTasks } from './productionPlanView.fixture.mjs';
 
 function compile(source, context = {}) {
   const exports = {};
@@ -199,6 +199,57 @@ const { PlanFixture } = compile(planFixtureSource, {
   cn: (...classes) => classes.filter(Boolean).join(' '),
   Button: element('button'), Card: element('div'), Input: element('input'),
   SelectField: element('select'), Search: icon, X: icon, Upload: icon, Trash2: icon, ChevronDown: icon
+});
+
+test('open columns show cancelled assignments last without counting them or granting restore to workers', () => {
+  const { Column } = compile(`
+    ${['teamOptions', 'workKinds', 'kindsForTeam', 'normalize', 'isPanelGroupHeader'].map(name => declaration(name)).join('\n')}
+    export function Column({tasks, isPreparationAdmin}) {
+      const activeView = 'work-plan', queueWorkPlanTeams = [teamOptions[0]], selectedPlanDate = '2026-12-10';
+      const copiedQueueTask = null, editingQueueTask = null, showArchivedWork = false;
+      return <>${planExpression("activeView === 'work-plan' && queueWorkPlanTeams.length")}</>;
+    }`, {
+    React, ...progress, ...lifecycle, isProductionTaskReferenceTeam: () => false,
+    cn: (...classes) => classes.filter(Boolean).join(' '),
+    Card: element('div'), Badge: element('b'), Wrench: icon, Copy: icon, Pencil: icon, X: icon, RotateCcw: icon,
+    TaskTitle: ({task}) => task.detail, TaskWorkSummary: icon, TeamProgressStatus: icon, TeamDoneButton: icon,
+    taskMetrics: () => '', taskComment: () => ''
+  });
+  const cancelled = { ...makeTask('cancelled', 'WTR 47'), isCurrentPlan: false, kinds: ['zmiana-formy', 'anulowane'] };
+  const tasks = [cancelled, makeTask('active', 'WTR 10'),
+    { ...cancelled, id: 'foreign', teams: ['process'] },
+    { ...cancelled, id: 'future', notes: { [lifecycle.PRODUCTION_TASK_DUE_DATE_NOTE]: '2026-12-11' } },
+    { ...cancelled, id: 'done', teamProgress: progress.setProductionTeamCompletion({}, 'mechanics', true) }];
+  const render = isPreparationAdmin => renderToStaticMarkup(React.createElement(Column, { tasks, isPreparationAdmin }));
+  const admin = render(true);
+  assert.match(admin, /<b>1<\/b>.*Product active.*data-cancelled="true".*ANULOWANE.*Product cancelled.*Przywróć/s);
+  assert.equal(admin.match(/data-cancelled="true"/g).length, 1);
+  assert.equal(admin.match(/aria-label="Edytuj zadanie"/g).length, 2);
+  const worker = render(false);
+  assert.match(worker, /ANULOWANE/);
+  assert.doesNotMatch(worker, /Przywróć|Edytuj zadanie/);
+});
+
+test('restore only removes the cancellation, even when another team has completed work', () => {
+  const task = { ...makeTask('saved', 'WTR 47'), isCurrentPlan: false,
+    kinds: ['zmiana-formy', 'rozruch', 'anulowane'], teams: ['mechanics', 'process'],
+    notes: { mechanics: 'Test', processAssignee: 'Tester' },
+    teamProgress: progress.setProductionTeamCompletion({}, 'mechanics', true) };
+  let saved, result;
+  const { toggle } = compile(['teamOptions', 'canEditWorkKind', 'isWorkKindSelected', 'toggleKind']
+    .map(name => declaration(name)).join('\n') + ' export const toggle = toggleKind;', {
+    ...progress, ...lifecycle, ...toolroom, isPreparationAdmin: true,
+    mutateTask: (id, mutation, update) => { saved = { id, mutation }; result = update(task); }
+  });
+  toggle(task, 'anulowane');
+  assert.equal(saved.id, 'saved');
+  assert.deepEqual([...saved.mutation.removeKinds], ['anulowane']);
+  assert.equal(result.isCurrentPlan, false);
+  assert.deepEqual([...result.kinds], ['zmiana-formy', 'rozruch']);
+  assert.deepEqual([...result.teams], task.teams);
+  assert.deepEqual(result.notes, task.notes);
+  assert.equal(progress.isProductionTeamDone(result, 'mechanics'), true);
+  assert.equal(progress.productionWorkQueueForTeam([result], 'process').length, 1);
 });
 
 test('plan highlights completion only on its actual day and never on a cancelled row', () => {
