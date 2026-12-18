@@ -287,7 +287,7 @@ const readInventoryHints = async (names: string[]): Promise<HintRow[]> => {
   const rows: HintRow[] = [];
   for (let offset = 0; ; offset += PRODUCT_CATALOG_PAGE_SIZE) {
     const { data, error } = await supabaseAdmin.rpc('planning_inventory_catalog_hints', { p_keys: keys })
-      .select('name,index_code,warehouse_code').order('name').order('id')
+      .select('id,name,index_code,warehouse_code').order('name').order('id')
       .range(offset, offset + PRODUCT_CATALOG_PAGE_SIZE - 1);
     if (error?.code === 'PGRST202' || error?.code === '42883') return queryProductCatalogRows();
     if (error) throw error;

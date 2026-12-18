@@ -85,3 +85,39 @@ test('planning day returns the old codes/quantities with fewer catalog bytes; no
     assert.deepEqual(seen,[['original_inventory_entries','2026-03-28T23:00:00.000Z','2026-03-29T22:00:00.000Z']]);
   } finally { await db.close(); }
 });
+
+test('planning stocktake: PostgREST can sort the projected hints by name and id', async () => {
+  const { createClient } = require('@supabase/supabase-js');
+  const requests = [];
+  const client = createClient('https://planning.invalid', 'test', {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: async input => {
+      const { pathname, searchParams } = new URL(input);
+      if (pathname === '/rest/v1/warehouses') return Response.json([{ id: 'HALL-1', name: 'Hala 1' }]);
+      if (pathname === '/rest/v1/original_inventory_entries') return Response.json([{
+        id: 'entry', at: '2026-12-18T06:00:00Z', warehouse_id: 'HALL-1',
+        name: 'KARTON', qty: 17, unit: 'szt.', source_type: null
+      }]);
+      if (pathname !== '/rest/v1/rpc/planning_inventory_catalog_hints') throw new Error(pathname);
+      const fields = searchParams.get('select').split(',');
+      const order = searchParams.get('order').split(',').map(key => key.split('.')[0]);
+      requests.push({ fields, order });
+      // PostgREST sorts the RPC result after projection, unlike a direct SELECT on a table.
+      const missing = order.find(key => !fields.includes(key));
+      if (missing) return Response.json({ code: '42703', message: 'column record.' + missing + ' does not exist' }, { status: 400 });
+      const row = { id: 'catalog-id', name: 'KARTON', index_code: 'K-1', warehouse_code: 'M-1' };
+      return Response.json([Object.fromEntries(fields.map(key => [key, row[key]]))]);
+    } }
+  });
+  const response = await loadRoute(client).GET({
+    nextUrl: new URL('http://test/?source=original-inventory&date=2026-12-18')
+  });
+  const body = await response.json();
+  assert.deepEqual(requests.map(r => r.order), [['name', 'id']]);
+  for (const { fields, order } of requests) {
+    assert.deepEqual(order.filter(key => !fields.includes(key)), [], 'Missing ORDER BY fields in RPC projection');
+  }
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.dateKey, '2026-12-18');
+  assert.deepEqual(body.rows.map(r => [r.areaId, r.code, r.qty]), [['hala-1', 'K-1', 17]]);
+});
