@@ -332,7 +332,12 @@ export const analyzeBrakowosc = ({
   selectedSheet: string;
 }): BrakowoscAnalysis => {
   const mesMachines = extractMesMachines(pdfText);
-  const workbook = XLSX.read(excelBuffer, { type: 'buffer', sheetRows: IMPORT_SHEET_ROWS });
+  const workbook = XLSX.read(excelBuffer, {
+    type: 'buffer',
+    sheets: [selectedSheet],
+    sheetRows: IMPORT_SHEET_ROWS,
+    cellStyles: true // SheetJS exposes hidden row flags with cell styles enabled.
+  });
   const sheets = workbook.SheetNames;
   const sheet = workbook.Sheets[selectedSheet];
   if (!sheet) {
@@ -340,23 +345,21 @@ export const analyzeBrakowosc = ({
   }
 
   assertWorksheetLimits(sheet);
+  const firstRow = sheet['!ref'] ? XLSX.utils.decode_range(sheet['!ref']).s.r : 0;
   const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: false, defval: '' });
   const rows: BrakowoscRow[] = [];
-  let reachedPlannedMoldChanges = false;
 
-  matrix.forEach((row, index) => {
-    if (reachedPlannedMoldChanges) return;
-    const rowText = row
-      .map((cell) => String(cell ?? '').trim())
-      .join(' ')
-      .toUpperCase();
-    if (rowText.includes('PLANOWANE ZMIANY FORM')) {
-      reachedPlannedMoldChanges = true;
-      return;
-    }
+  for (const [index, row] of matrix.entries()) {
+    const sourceRow = firstRow + index;
+    // A hidden heading still separates current jobs from future orders.
+    const heading = row.slice(0, 2).some(cell =>
+      /^PLANOWANE\s+ZMIANY\s+ZLECE[ŃN]\s*:?$/i.test(String(cell ?? '').trim())
+    );
+    if (heading || /PLANOWANE\s+ZMIANY\s+FORM/i.test(row.join(' '))) break;
+    if (sheet['!rows']?.[sourceRow]?.hidden) continue;
 
     const machine = normalizeMachineCode(row[3]);
-    if (!machine || !mesMachines[machine]) return;
+    if (!machine || !mesMachines[machine]) continue;
 
     const detail = String(row[1] ?? '').trim();
     const plannedQty = parseNumber(row[2]);
@@ -381,7 +384,7 @@ export const analyzeBrakowosc = ({
 
     rows.push({
       sheet: selectedSheet,
-      row: index + 1,
+      row: sourceRow + 1,
       machine,
       detail,
       index: extractIndex(detail),
@@ -399,7 +402,7 @@ export const analyzeBrakowosc = ({
       mesIgnoredReasons: formatReasonList(mes.mesIgnoredReasons),
       mesProductionQty: mes.mesProductionQty
     });
-  });
+  }
 
   return {
     sheets,

@@ -76,7 +76,7 @@ const loadProductionPlanWorkbookTools = async () => {
 type Team = ProductionTeam;
 type WorkKind = 'zmiana-formy' | 'forma-narzedziownia' | 'powrot-formy-narzedziownia' | 'rozruch' | 'wznowienie' | 'zmiana-koloru' | 'zmiana-grafiki' | 'regulacja' | 'proby' | 'przeglad-a' | 'anulowane' | 'inne';
 type ReportKind = WorkKind | 'przygotowanie-stanowiska' | 'wznowienie-procesu';
-type PlanGroup = 'standard' | 'emergency' | 'planned';
+type PlanGroup = 'standard' | 'emergency' | 'toolroom' | 'paintshop' | 'planned';
 type TaskNotes = Partial<Record<Team, string>> & Record<string, string | undefined> & { processAssignee?: string; toolroomParentId?: string };
 
 type Task = {
@@ -524,7 +524,9 @@ const kindsForTeam = (task: Pick<Task, 'kinds'>, team: Team) => team === 'mechan
 const planGroupLabel: Record<PlanGroup, string> = {
   standard: 'Plan bieżący',
   emergency: 'Awaryjnie',
-  planned: 'Planowane zmiany'
+  toolroom: 'Narzędziownia',
+  paintshop: 'Lakiernia',
+  planned: 'Planowane zmiany zleceń'
 };
 
 const cellText = (value: unknown) => (value == null ? '' : String(value).replace(/\s+/g, ' ').trim());
@@ -766,45 +768,55 @@ const parseTasks = (workbook: WorkBook, sheetName: string): Task[] => {
   if (!xlsx) return [];
   const sheet = workbook.Sheets[sheetName];
   if (!sheet) return [];
-  const data = xlsx.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '' });
+  if (!sheet['!ref']) return [];
+  const range = xlsx.utils.decode_range(sheet['!ref']);
   const merges = sheet['!merges'] ?? [];
   const cellAt = (row: number, column: number) => {
     const direct = sheet[xlsx.utils.encode_cell({ r: row, c: column })];
     const merge = merges.find((item) => row >= item.s.r && row <= item.e.r && column >= item.s.c && column <= item.e.c);
     return merge ? sheet[xlsx.utils.encode_cell({ r: merge.s.r, c: merge.s.c })] : direct;
   };
-  const valueAt = (row: number, column: number) => cellText(cellAt(row, column)?.w ?? cellAt(row, column)?.v);
+  const valueAt = (row: number, column: number) => {
+    const cell = cellAt(row, column);
+    return cellText(cell?.w ?? cell?.v);
+  };
+  const plannedDateAt = (row: number) => {
+    const date = cellAt(row, 0);
+    if (date?.t !== 'n' || typeof date.v !== 'number' || !xlsx.SSF.is_date(date.z ?? '')) {
+      return cellText(date?.w ?? date?.v);
+    }
+    // Excel may supply an American display string for a Polish date format.
+    return xlsx.SSF.format('dd/mm/yyyy', date.v, { date1904: workbook.Workbook?.WBProps?.date1904 }).replaceAll('/', '.');
+  };
   let planGroup: PlanGroup = 'standard';
   let lastProductionStation = '';
   let lastPanelNorm = '';
   let lastPlannedDate = '';
-  const rows = data.flatMap((_, row) => {
+  const tasks: Task[] = [];
+  // Keep the original row numbers for merged cells, highlights and saved task IDs.
+  for (let row = range.s.r; row <= range.e.r; row += 1) {
     const detail = valueAt(row, 1);
     const sectionLabel = normalize(detail);
-    if (sectionLabel === 'AWARYJNIE') {
-      planGroup = 'emergency';
-      lastProductionStation = '';
-      lastPanelNorm = '';
-      return [];
-    }
-    if (sectionLabel === 'NARZĘDZIOWNIA' || sectionLabel === 'LAKIERNIA') {
-      planGroup = 'standard';
-      lastProductionStation = '';
-      lastPanelNorm = '';
-      return [];
-    }
-    if (sectionLabel.includes('PLANOWANE ZMIANY FORM')) {
-      planGroup = 'planned';
+    const heading = sectionLabel.replace(/\s*:$/, '');
+    const group = heading === 'AWARYJNIE' ? 'emergency'
+      : heading === 'NARZĘDZIOWNIA' ? 'toolroom'
+      : heading === 'LAKIERNIA' ? 'paintshop'
+      : /^PLANOWANE ZMIANY ZLECE[ŃN]$/.test(heading) || heading.includes('PLANOWANE ZMIANY FORM') ? 'planned'
+      : null;
+    if (group) {
+      planGroup = group;
       lastProductionStation = '';
       lastPanelNorm = '';
       lastPlannedDate = '';
-      return [];
+      continue;
     }
+    if (sheet['!rows']?.[row]?.hidden) continue;
     const explicitStation = valueAt(row, 3);
     const quantity = valueAt(row, 2);
     const explicitNorm = valueAt(row, 4);
+    if (/^ILO[ŚS][ĆC]\s*:?$/.test(normalize(quantity)) && /^ST\.?$/.test(normalize(explicitStation))) continue;
     const hasProductionValues = Boolean(quantity && explicitNorm);
-    const plannedDate = planGroup === 'planned' ? valueAt(row, 0) : '';
+    const plannedDate = planGroup === 'planned' ? plannedDateAt(row) : '';
     const continuesPlannedStation = Boolean(plannedDate && plannedDate === lastPlannedDate);
     const continuesPanelStation = Boolean(quantity && /^ST\s*[12]$/.test(normalize(lastProductionStation)));
     const station = explicitStation || (hasProductionValues || continuesPlannedStation || continuesPanelStation ? lastProductionStation : '');
@@ -814,33 +826,28 @@ const parseTasks = (workbook: WorkBook, sheetName: string): Task[] => {
       lastPanelNorm = /^ST\s*[12]$/.test(normalize(explicitStation)) ? explicitNorm : '';
     }
     if (plannedDate) lastPlannedDate = plannedDate;
-    if (/^PANELE\s+(SE|BO)$/.test(sectionLabel)) return [];
+    if (/^PANELE\s+(SE|BO)$/.test(sectionLabel)) continue;
     const header = `${detail} ${station}`.toUpperCase();
-    if (!detail || !station || header.includes('NAZWA INDEKSU') || header.includes('STÓŁ LUB MASZYNA')) return [];
+    if (!detail || !station || header.includes('NAZWA INDEKSU') || header.includes('STÓŁ LUB MASZYNA')) continue;
     const highlighted = Array.from({ length: 8 }, (_, column) => hasYellowFill(cellAt(row, column))).some(Boolean);
-    return [{ id: `${sheetName}-${row}`, isCurrentPlan: true, planGroup, station, detail, quantity, norm, plannedDate, highlighted }];
-  });
-
-  return rows.map((row) => {
-    return {
-      ...row,
+    tasks.push({
+      id: `${sheetName}-${row}`,
       isCurrentPlan: true,
-      planGroup: row.planGroup,
-      // Only the selected worksheet determines the imported highlight.
-      highlighted: row.highlighted,
+      planGroup, station, detail, quantity, norm, highlighted,
       kinds: [],
       teams: [],
       notes: {},
       teamProgress: {},
       done: false,
       // Planned rows are informational and do not enter the material schedule.
-      material: row.plannedDate,
+      material: plannedDate,
       materialType: '',
       source: '',
       dryer: '',
       temperature: ''
-    };
-  });
+    });
+  }
+  return tasks;
 };
 
 const assignedForTheDay = (task: Task) => task.kinds.length > 0 || task.teams.length > 0 || Object.keys(task.notes).some((key) => key !== 'toolroomParentId') || task.done;
@@ -895,6 +902,12 @@ const mergeImportedTasks = (
     );
     if (matchIndex < 0 && imported.planGroup !== 'planned') {
       matchIndex = remaining.findIndex((task) => matchesImportedTask(task) && task.planGroup === 'planned');
+    }
+    // Older imports treated the new order section as current production.
+    if (matchIndex < 0 && imported.planGroup === 'planned') {
+      matchIndex = remaining.findIndex((task) => task.id === imported.id && task.isCurrentPlan
+        && task.planGroup === 'standard' && !task.material && matchesImportedTask(task)
+        && task.quantity === imported.quantity && task.norm === imported.norm);
     }
     if (matchIndex < 0) {
       newRows.add(imported);
@@ -2655,7 +2668,12 @@ function ProductionDay({ selectedPlanDate, todayPlanDate, workPlanStatus, setWor
                   const workItems = planTaskWorkItems(task);
                   const assignedTeams = new Set(workItems.flatMap(item => item.teams.filter(team => !isProductionTeamDone(item, team))));
                   return <div className="space-y-3" key={task.id}>
-                  {startsGroup && task.planGroup !== 'standard' && <div className={cn('rounded-lg border px-3 py-2 text-sm font-bold uppercase tracking-wide', task.planGroup === 'emergency' ? 'border-[rgba(239,68,68,0.65)] bg-[rgba(239,68,68,0.12)] text-red-300' : 'border-[rgba(183,122,255,0.65)] bg-[rgba(183,122,255,0.12)] text-[#debaff]')}>{planGroupLabel[task.planGroup]}</div>}
+                  {startsGroup && task.planGroup !== 'standard' && <h3 className={cn(
+                    'rounded-lg border px-3 py-2 text-sm font-bold uppercase',
+                    task.planGroup === 'emergency'
+                      ? 'border-[rgba(239,68,68,0.65)] bg-[rgba(239,68,68,0.12)] text-red-300'
+                      : 'border-[rgba(47,181,240,0.4)] bg-[rgba(47,181,240,0.08)] text-title'
+                  )}>{planGroupLabel[task.planGroup]}</h3>}
                 <article data-source-highlighted={task.highlighted || undefined} data-cancelled={task.kinds.includes('anulowane') || undefined} className={cn('rounded-lg border border-border bg-surface2 p-4', productionTaskDoneOnDate(task, selectedPlanDate) && !task.kinds.includes('anulowane') && 'border-[rgba(34,197,94,0.65)] bg-[rgba(34,197,94,0.07)]')}>
                   <fieldset className="min-w-0">
                   <div className="grid gap-3 xl:grid-cols-[minmax(280px,1fr)_minmax(420px,1.3fr)_minmax(420px,1.3fr)]">
@@ -2683,29 +2701,31 @@ function ProductionDay({ selectedPlanDate, todayPlanDate, workPlanStatus, setWor
               </div>
             </Card>}
             {activeView === 'plan' && visiblePlannedTasks.length > 0 && <Card className="overflow-hidden border-[rgba(183,122,255,0.45)] bg-[rgba(183,122,255,0.055)] p-0">
-              <div className="border-b border-[rgba(183,122,255,0.3)] px-4 py-3">
-                <p className="font-semibold text-[#debaff]">Planowane zmiany form</p>
+              <div className="flex items-center justify-between gap-3 border-b border-[rgba(183,122,255,0.3)] px-4 py-3">
+                <h3 className="font-semibold text-[#debaff]">{planGroupLabel.planned}</h3>
+                <span className="text-sm font-bold tabular-nums text-title">{visiblePlannedTasks.length}</span>
               </div>
               <div className="divide-y divide-[rgba(183,122,255,0.22)]">{visiblePlannedTasks.map((task) => {
                 const expanded = expandedPlannedTasks.includes(task.id);
                 const workItems = planTaskWorkItems(task);
-                    const assignedTeams = new Set(workItems.flatMap(item => item.teams.filter(team => !isProductionTeamDone(item, team))));
+                const assignedTeams = new Set(workItems.flatMap(item => item.teams.filter(team => !isProductionTeamDone(item, team))));
                 const assigned = workItems.some(assignedForTheDay);
                 return <div data-source-highlighted={task.highlighted || undefined} data-cancelled={task.kinds.includes('anulowane') || undefined} className={cn(expanded && 'bg-[rgba(183,122,255,0.055)]')} key={task.id}>
                   <button
                     aria-expanded={expanded}
-                    className="grid w-full gap-1 px-4 py-3 text-left transition-colors hover:bg-[rgba(183,122,255,0.09)] sm:grid-cols-[90px_90px_minmax(0,1fr)_auto_auto] sm:items-center"
+                    className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3 text-left transition-colors hover:bg-[rgba(183,122,255,0.09)] lg:grid-cols-[92px_110px_minmax(0,1fr)_auto_20px]"
                     onClick={() => togglePlannedTask(task.id)}
                     type="button"
                   >
-                    <p className="text-xs font-semibold text-[#debaff]">{task.material || 'Termin —'}</p>
-                    <p className="text-xs font-bold text-[var(--brand)]">{task.station}</p>
-                    <p className="text-sm font-semibold text-title">{task.detail}</p>
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-dim">
-                      <span>Ilość: <strong className="text-title">{task.quantity || '—'}</strong>{task.norm ? <> · Norma: <strong className="text-title">{task.norm}</strong></> : null}</span>
+                    <span className="text-sm font-semibold tabular-nums text-[#debaff]">{task.material || 'Termin —'}</span>
+                    <span className="text-sm font-bold text-[var(--brand)]">{task.station}</span>
+                    <span className="col-span-full min-w-0 text-sm font-semibold text-title [overflow-wrap:anywhere] lg:col-span-1">{task.detail}</span>
+                    <span className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-dim lg:col-span-1 lg:max-w-72 lg:justify-end">
+                      <span>Ilość: <strong className="text-title">{task.quantity || '—'}</strong></span>
+                      {task.norm && <span>Norma: <strong className="text-title">{task.norm}</strong></span>}
                       {assigned && <span className="rounded border border-[rgba(183,122,255,0.55)] bg-[rgba(183,122,255,0.13)] px-2 py-1 font-semibold text-[#debaff]">Przypisano</span>}
-                    </div>
-                    <ChevronDown className={cn('h-5 w-5 justify-self-end text-[#debaff] transition-transform', expanded && 'rotate-180')} />
+                    </span>
+                    <ChevronDown className={cn('col-start-3 row-start-1 h-5 w-5 justify-self-end text-[#debaff] transition-transform lg:col-start-5', expanded && 'rotate-180')} />
                   </button>
                   {expanded && <fieldset className="min-w-0 border-t border-[rgba(183,122,255,0.22)] p-3 sm:p-4">
                     <div className="grid gap-3 xl:grid-cols-2">

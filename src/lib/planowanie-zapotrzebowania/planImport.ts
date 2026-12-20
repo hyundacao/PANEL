@@ -337,8 +337,9 @@ export const readPlanningRows = (
     const detail = text(row[nameColumn] || row[indexColumn]);
     const label = normalized(detail);
     const explicitStation = text(row[stationIndex]).trim();
-    if (/^(awaryjnie|narzedziownia|lakiernia)$/.test(label) || label.includes('planowane zmiany form') || /^panele\s+(se|bo)$/.test(label)) {
-      planGroup = label === 'awaryjnie' ? 'emergency' : label.includes('planowane zmiany form') ? 'planned' : 'standard';
+    const plannedHeading = label === 'planowane zmiany zlecen' || label.includes('planowane zmiany form');
+    if (/^(awaryjnie|narzedziownia|lakiernia)$/.test(label) || plannedHeading || /^panele\s+(se|bo)$/.test(label)) {
+      planGroup = label === 'awaryjnie' ? 'emergency' : plannedHeading ? 'planned' : 'standard';
       section = detail.trim();
       currentStation = explicitStation;
       currentNorm = row[normIndex];
@@ -376,7 +377,7 @@ export const planningSections = <T extends { planGroup?: ImportGroup; sourceSect
   const sections: Array<{ title: string; group: ImportGroup; items: T[] }> = [];
   items.forEach((item) => {
     const group = item.planGroup ?? 'standard';
-    const title = item.sourceSection || (group === 'planned' ? 'Planowane zmiany form — przyszłe' : group === 'emergency' ? 'Pozycje awaryjne' : 'Plan na dzisiaj');
+    const title = item.sourceSection || (group === 'planned' ? 'Planowane zmiany zleceń — przyszłe' : group === 'emergency' ? 'Pozycje awaryjne' : 'Plan na dzisiaj');
     const previous = sections.at(-1);
     if (previous?.title === title && previous.group === group) previous.items.push(item);
     else sections.push({ title, group, items: [item] });

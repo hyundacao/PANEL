@@ -1032,6 +1032,33 @@ test('actual import handler retains every row, source text and version snapshot'
   assert.match(h.messages.at(-1),/3 produkcji, 4 detali/);
 });
 
+test('planned order changes stay selectable but do not inflate current demand for the same station and product', () => {
+  for (const heading of ['PLANOWANE ZMIANY ZLECEŃ', 'PLANOWANE ZMIANY FORM']) {
+    const h = setup();
+    const pending = h.ctx.pending;
+    pending.workbook.Sheets.Plan.rows = [
+      rows[0],
+      ['1', 'POKRYWA (8001312017)', 200, 'ST 27', 1000],
+      ['', heading],
+      ['21.12', 'POKRYWA (8001312017)', 6000, 'ST 27', 1000]
+    ];
+    h.importSelectedSheet();
+    const plan = h.ctx.state.plan;
+    assert.equal(plan.length, 2, heading);
+    assert.deepEqual(Array.from(plan, item => [item.planGroup, item.included, item.totalQty]), [
+      ['standard', true, 200],
+      ['planned', false, 6000]
+    ]);
+    assert.equal(plan[1].sourceSection, heading);
+    assert.equal(plan[1].plannedDate, '21.12');
+
+    plan[1].included = true;
+    h.ctx.pending = pending;
+    h.importSelectedSheet();
+    assert.equal(h.ctx.state.plan[1].included, true, 'same-day reimport keeps an explicit selection');
+  }
+});
+
 test('one mould run assigns each output its own base technology and aggregates shared material demand',()=>{
   const h=setup();
   const mouldRows=[rows[0],[
@@ -1177,7 +1204,7 @@ test('a continuing production keeps its selected technology across plan days, th
   assert.notEqual(restarted.runId,first.runId);
 });
 
-test('seven daily imports, reloads and one-day retention preserve a working recipe and new Excel quantities',()=>{
+test('seven daily imports, reloads and two-day retention preserve a working recipe and new Excel quantities',()=>{
   const h=setup();
   const baseMaterial={id:'base-resin',code:'BASE',name:'Base resin',category:'Tworzywo',usage:0.2,unit:'kg',logisticQty:1};
   const workingMaterial={...baseMaterial,id:'working-resin',code:'ALT',name:'Working resin',usage:0.5};
@@ -1210,7 +1237,37 @@ test('seven daily imports, reloads and one-day retention preserve a working reci
     assert.equal(h.ctx.state.plan[0].manualOverride,true);
     assert.equal(h.ctx.state.technologies[0].materials[0].code,'BASE','working changes do not rewrite the library');
   }
-  assert.deepEqual(Array.from(h.ctx.state.planVersions,version=>version.planDate).sort(),['2026-09-06','2026-09-07']);
+  assert.deepEqual(Array.from(h.ctx.state.planVersions,version=>version.planDate).sort(),['2026-09-05','2026-09-06','2026-09-07']);
+});
+
+test('on Sunday the Friday plan and stock remain selectable after autosave, but Thursday is out of range',async()=>{
+  const h=setup();
+  h.ctx.today='2026-12-20';
+  h.ctx.state.selectedPlanDate=h.ctx.today;
+  for(const [date,qty] of [['2026-12-18',200],['2026-12-20',700]]) {
+    h.selectPlanDate(date);
+    h.ctx.pending={fileName:date+'.xlsx',purpose:'plan',workbook:{Sheets:{Plan:{rows:[
+      ['Lp.','','Ilość','ST.','Norma','','Uwagi'],['1','DETAIL A (A100)',qty,'WTR 34',500]
+    ]}}}};
+    h.importSelectedSheet();
+  }
+  h.ctx.state=pruneMaterialPlanningHistory(h.preparePlanningAutosaveState(h.ctx.state),h.ctx.today);
+  h.selectPlanDate('2026-12-18');
+  assert.equal(h.ctx.state.selectedPlanDate,'2026-12-18');
+  assert.equal(h.ctx.state.plan[0].totalQty,200);
+  h.ctx.fetch=async(url)=>{
+    const dateKey=new URL(String(url),'http://localhost').searchParams.get('date');
+    return {ok:true,json:async()=>({dateKey,rows:[{id:'fri',areaId:'hala-2',code:'MAT',name:'Material',qty:21,unit:'szt.'}]})};
+  };
+  await h.syncOriginalInventory(false,h.ctx.state.selectedPlanDate);
+  assert.equal(h.ctx.state.inventorySourceDate,'2026-12-18');
+  assert.equal(h.ctx.state.inventory[0].areaId,'hala-2');
+  assert.equal(h.ctx.state.inventory[0].qty,21);
+  h.selectPlanDate('2026-12-17');
+  assert.equal(h.ctx.state.selectedPlanDate,'2026-12-18');
+  h.selectPlanDate(h.ctx.today);
+  assert.equal(h.ctx.state.selectedPlanDate,'2026-12-20');
+  assert.equal(h.ctx.state.plan[0].totalQty,700);
 });
 
 test('opening today keeps yesterday available and manual date selection remains reversible',()=>{

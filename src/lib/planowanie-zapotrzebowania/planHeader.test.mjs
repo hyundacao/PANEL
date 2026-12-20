@@ -538,12 +538,16 @@ test('continuous production replaces a missing final quantity with output for th
 
 test('today, tomorrow, saved dates and custom calendar carry the last plan until an import replaces it', () => {
   const h = createHeaderFixture({
-    state: { dailyPlans: { '2026-08-30': [], '2026-08-23': [] } }
+    state: { dailyPlans: { '2026-08-29': [], '2026-08-28': [] } }
   });
   const original = h.ctx.state.plan;
   const select = control(h, 'Dzień produkcji');
-  assert.ok(nodes(select).some((node) => node.props?.value === '2026-08-30'));
-  assert.ok(!nodes(select).some((node) => node.props?.value === '2026-08-23'));
+  const options = nodes(select).filter((node) => node.type === 'option');
+  assert.equal(options.filter((node) => node.props.value === '2026-08-30').length, 1);
+  assert.equal(options.filter((node) => node.props.value === '2026-08-29').length, 1);
+  assert.ok(!options.some((node) => node.props.value === '2026-08-28'));
+  const dayBeforeYesterday = options.find((node) => node.props.value === '2026-08-29');
+  assert.equal([dayBeforeYesterday.props.children].flat().join(''), 'Przedwczoraj · 29.08.2026');
   select.props.onChange({ target: { value: '2026-09-01' } });
   assert.equal(h.ctx.state.selectedPlanDate, '2026-09-01');
   assert.equal(h.ctx.state.plan.length, original.length);
@@ -553,9 +557,12 @@ test('today, tomorrow, saved dates and custom calendar carry the last plan until
   assert.equal(h.ctx.state.plan.length, original.length);
   control(h, 'Dzień produkcji').props.onChange({ target: { value: 'custom' } });
   const datePicker = control(h, 'Wybrana data produkcji');
-  assert.equal(datePicker.props.min, '2026-08-30');
-  datePicker.props.onChange({ target: { value: '2026-08-23' } });
+  assert.equal(datePicker.props.min, '2026-08-29');
+  datePicker.props.onChange({ target: { value: '2026-08-28' } });
   assert.equal(h.ctx.state.selectedPlanDate, '2026-08-31');
+  datePicker.props.onChange({ target: { value: '2026-08-29' } });
+  assert.equal(h.ctx.state.selectedPlanDate, '2026-08-29');
+  assert.equal(h.ctx.state.plan.length, 0, 'an empty earlier day must not inherit the current plan');
 });
 
 test('range presets, entire production and a custom 9.5 shifts preserve individual overrides', () => {

@@ -22,6 +22,7 @@
 - Glowny endpoint GET/POST obsluguje sesje i akcje zadan; osobiste zadania i podglad maja osobne endpointy. Nie przenos ich do `api/app` bez potrzeby.
 - Plan pracy: "Do zrobienia" uzywa sesji wybranej daty; "Wykonane" filtruje po warszawskiej dacie completedAt. recentCompleted z byCompletionDay uwzglednia wykonania z innego planu; planDate nadal wskazuje zrodlo, nie dzien wykonania. Retencja i przywracanie bez zmian.
 - Dzien roboczy jest wspolny dla importu, przypisan i zadan dodatkowych. `ProductionDay` ma klucz daty: zmiana dnia odcina poprzednia liste, wybor arkusza i spoznione odpowiedzi; zakladka Do zrobienia/Wykonane pozostaje wybrana.
+- Plan zmian: `parseTasks` pomija ukryte wiersze zlecen i naglowki tabeli, zachowuje numery wierszy. Narzedziownia i lakiernia sa biezace; "Planowane zmiany zlecen" (dawniej "form") to `planned` poza rozpiska materialowa, z terminem z A w polu `material`. `mergeImportedTasks` zachowuje przypisania przy ponownym imporcie.
 - Zadania osobiste: [polling](<../../src/components/production-preparation/personalTasksPolling.ts>) co 30 s tylko na widocznej karcie; po powrocie odczyt bez nakladania zapytan.
 - Tabele: `przygotowanie_produkcji_sessions`, `przygotowanie_produkcji_tasks`, `przygotowanie_produkcji_history`. [SQL 06](<../../supabase/06_przygotowanie_produkcji.sql>).
 - `ensureRecurringTaskInstances`: otwarcie sprawdza samo `task_key`; pelny rekord tylko do synchronizacji zmienionej definicji. Reset dnia nie usuwa historii ani cyklicznych.

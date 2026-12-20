@@ -1,4 +1,4 @@
-export const MATERIAL_PLANNING_HISTORY_DAYS = 1;
+export const MATERIAL_PLANNING_HISTORY_DAYS = 2;
 
 const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 

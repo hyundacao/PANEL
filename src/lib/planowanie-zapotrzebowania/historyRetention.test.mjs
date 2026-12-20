@@ -8,14 +8,15 @@ import {
   pruneMaterialPlanningHistory
 } from './historyRetention.ts';
 
-test('planning history keeps today, yesterday and future plans only', () => {
-  assert.equal(materialPlanningHistoryCutoffDateKey('2026-09-11'), '2026-09-10');
-  assert.equal(isMaterialPlanningDateRetained('2026-09-09', '2026-09-11'), false);
+test('planning history keeps two previous calendar days, today and future plans', () => {
+  assert.equal(materialPlanningHistoryCutoffDateKey('2026-09-11'), '2026-09-09');
+  assert.equal(isMaterialPlanningDateRetained('2026-09-08', '2026-09-11'), false);
+  assert.equal(isMaterialPlanningDateRetained('2026-09-09', '2026-09-11'), true);
   assert.equal(isMaterialPlanningDateRetained('2026-09-10', '2026-09-11'), true);
   assert.equal(isMaterialPlanningDateRetained('2026-09-11', '2026-09-11'), true);
   assert.equal(isMaterialPlanningDateRetained('2026-09-18', '2026-09-11'), true);
-  assert.equal(materialPlanningHistoryCutoffDateKey('2027-01-01'), '2026-12-31');
-  assert.equal(materialPlanningHistoryCutoffDateKey('2026-03-30'), '2026-03-29');
+  assert.equal(materialPlanningHistoryCutoffDateKey('2027-01-01'), '2026-12-30');
+  assert.equal(materialPlanningHistoryCutoffDateKey('2026-03-30'), '2026-03-28');
 });
 
 test('expired daily plans and their related records are removed together', () => {
@@ -40,7 +41,7 @@ test('expired daily plans and their related records are removed together', () =>
     ],
     quantityCorrections: [
       { id: 'correction-old', planDate: '2026-09-03' },
-      { id: 'correction-boundary', planDate: '2026-09-10' }
+      { id: 'correction-boundary', planDate: '2026-09-09' }
     ],
     documents: [
       { id: 'document-old', planDate: '2026-09-03' },
@@ -53,7 +54,7 @@ test('expired daily plans and their related records are removed together', () =>
     },
     pickingDone: {
       '2026-09-03|item': true,
-      '2026-09-11|item': true
+      '2026-09-09|item': true
     },
     technologies: [{ id: 'technology-kept' }]
   };
@@ -72,7 +73,7 @@ test('expired daily plans and their related records are removed together', () =>
     '2026-09-10|hall|material': 'open',
     permanent: 'open'
   });
-  assert.deepEqual(result.pickingDone, { '2026-09-11|item': true });
+  assert.deepEqual(result.pickingDone, { '2026-09-09|item': true });
   assert.equal(result.technologies, state.technologies);
 });
 
@@ -95,7 +96,7 @@ test('retention leaves an already clean state untouched', () => {
   assert.equal(pruneMaterialPlanningHistory(state, '2026-09-11'), state);
 });
 
-test('an active plan survives when its imported version leaves one-day history', () => {
+test('an active plan survives when its imported version leaves the history window', () => {
   const active = [{ id: 'run-1', technologyId: 'working', remainingQty: 800 }];
   const state = {
     selectedPlanDate: '2026-09-01', activePlanVersionId: 'v-old',
@@ -118,13 +119,13 @@ test('an active plan survives when its imported version leaves one-day history',
 test('dated production archive is pruned without changing permanent settings, stock or the working recipe', () => {
   const state = {
     selectedPlanDate: '2026-09-01', plan: [{ id: 'active', manualOverride: true, workingMaterials: [{ code: 'ALT', usage: 0.5 }] }],
-    archive: [{ id: 'expired', at: '9.09.2026, 15:00' }, { id: 'yesterday', at: '10.09.2026, 09:30' },
+    archive: [{ id: 'expired', at: '8.09.2026, 15:00' }, { id: 'boundary', at: '9.09.2026, 09:30' },
       { id: 'today', at: '2026-09-11T07:00:00Z' }, { id: 'unknown-date' }],
     inventory: [{ qty: 7 }], technologies: [{ id: 'base' }], returnExclusions: [{ id: 'permanent' }],
     fixedDevices: [{ id: 'dryer' }], palletSets: [{ id: 'pallet' }]
   };
   const result = pruneMaterialPlanningRecord(state, '2026-09-11');
-  assert.deepEqual(result.archive.map(row => row.id), ['yesterday', 'today', 'unknown-date']);
+  assert.deepEqual(result.archive.map(row => row.id), ['boundary', 'today', 'unknown-date']);
   for (const key of ['plan', 'inventory', 'technologies', 'returnExclusions', 'fixedDevices', 'palletSets']) assert.equal(result[key], state[key]);
   assert.equal(state.archive.length, 4, 'the input is never mutated');
   assert.equal(pruneMaterialPlanningRecord(result, '2026-09-11'), result);
@@ -137,11 +138,12 @@ test('archive timestamps use the Polish calendar day at midnight boundaries', ()
 });
 
 test('partial shared records prune documents and return decisions without adding private plan fields', () => {
-  const state = { technologies: [], documents: [{ id: 'old', planDate: '2026-11-06' }, { id: 'yesterday', planDate: '2026-11-07' }, { id: 'today', planDate: '2026-11-08' }],
-    returnStatuses: { '2026-11-06|h|m': 'completed', '2026-11-07|h|m': 'open', permanent: 'open' } };
+  const state = { technologies: [], documents: [{ id: 'old', planDate: '2026-11-05' }, { id: 'friday', planDate: '2026-11-06' },
+    { id: 'yesterday', planDate: '2026-11-07' }, { id: 'today', planDate: '2026-11-08' }],
+    returnStatuses: { '2026-11-05|h|m': 'completed', '2026-11-06|h|m': 'completed', '2026-11-07|h|m': 'open', permanent: 'open' } };
   const result = pruneMaterialPlanningRecord(state, '2026-11-08');
-  assert.deepEqual(result.documents.map(row => row.id), ['yesterday', 'today']);
-  assert.deepEqual(result.returnStatuses, { '2026-11-07|h|m': 'open', permanent: 'open' });
+  assert.deepEqual(result.documents.map(row => row.id), ['friday', 'yesterday', 'today']);
+  assert.deepEqual(result.returnStatuses, { '2026-11-06|h|m': 'completed', '2026-11-07|h|m': 'open', permanent: 'open' });
   assert.equal('plan' in result, false);
   assert.equal(result.technologies, state.technologies);
 });

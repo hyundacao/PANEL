@@ -27,6 +27,7 @@
 | Excel/PDF i progi analizy | [analyzer](<../../src/lib/brakowosc/analyzer.ts>) | `analyzeBrakowosc`, `extractMesMachines`, `getWorkbookSheets` |
 
 - Tabela `raport_brakowosci_latest`. Import jest chroniony przez sesje, uprawnienia i limity; parsowanie po stronie serwera.
+- [Test importu](<../../src/lib/brakowosc/analyzer.test.mjs>): tylko widoczne pozycje wybranego arkusza przed "Planowane zmiany zlecen" (dawniej "form"). Numer wiersza z Excela, braki zmian w M/O/Q.
 - [security](<../../src/lib/security/security.test.mjs>) obejmuje zabezpieczenia endpointu, nie kazdy przypadek obliczen raportu. Dla zmiany progu/przelicznika dodaj celowany przypadek liczbowy.
 
 ## Bilans Przezbrojen

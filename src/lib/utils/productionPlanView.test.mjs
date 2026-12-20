@@ -310,6 +310,17 @@ test('real plan UI filters current, emergency and planned rows without mutating 
   assert.match(render({ initialSearch: '' }), /Pozycje: 5 z 5/);
 });
 
+test('painting and planned orders have their own headings and visible dates in the station list', () => {
+  const tasks = [makeTask('emergency', 'WTR 30', 'emergency'), makeTask('paint', 'ST 55', 'paintshop'),
+    { ...makeTask('new', 'WTR 37', 'planned'), material: '19.12.2026' }];
+  const html = render({ tasks });
+  assert.match(html, /Awaryjnie.*Lakiernia.*Product paint.*Planowane zmiany zleceń.*19\.12\.2026.*Product new/s);
+  assert.doesNotMatch(html, /Planowane zmiany form/);
+  const filtered = render({ tasks, initialSearch: 'WTR 37' });
+  assert.match(filtered, /Planowane zmiany zleceń/);
+  assert.doesNotMatch(filtered, /Lakiernia|Awaryjnie/);
+});
+
 test('Excel source highlighting remains attached to current, completed and planned rows', () => {
   for (const planGroup of ['standard', 'emergency', 'planned']) {
     for (const done of [false, true]) {

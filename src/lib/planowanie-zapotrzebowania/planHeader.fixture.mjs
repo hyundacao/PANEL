@@ -33,7 +33,7 @@ const ast = ts.createSourceFile('page.tsx', source, ts.ScriptTarget.Latest, true
 const names = [
   'WORKING_TECHNOLOGY_SELECT_PREFIX', 'technologySelectValue', 'workingTechnologySelectLabel',
   'uid', 'numberValue', 'normalize', 'CATEGORIES', 'materialKey', 'normalizeReturnExclusions', 'planCalculationDoneKey', 'isPlanCalculationDone', 'normalizeLinkedSources', 'clonePlanItems', 'cloneMaterials', 'cleanImportedTechnologyDescription', 'productIdentityMatches', 'applyDefaultTechnologyAssignments', 'technologyMatchesProduct', 'technologyLabel', 'technologySelectLabel', 'normalizedMaterialUnit', 'isKilogramUnit', 'isGramUnit', 'isThousandPiecesUnit', 'technologyResultUnit', 'technologyResultQuantity', 'roundTechnologyMaterialQuantity', 'linkedSourceSelectionForItem', 'linkedMachineProductQuantity', 'linkedWarehouseProductQuantity', 'linkedSurplusQuantity', 'sameTechnologyMaterials', 'sameLinkedProducts', 'createAlternativeTechnologyFromWorkingCopy', 'latestPriorPlanVersion', 'planningStateForDate', 'selectPlanDate', 'currentPlanVersion', 'inheritedPlanVersion', 'inheritedPlan',
-  'tomorrow', 'historyCutoffDate', 'savedPlanDates', 'customRangeVisible', 'globalRangeChoice', 'Field', 'PlanAmountField', 'Stat',
+  'tomorrow', 'yesterday', 'dayBeforeYesterday', 'historyCutoffDate', 'otherPlanDates', 'customRangeVisible', 'globalRangeChoice', 'Field', 'PlanAmountField', 'Stat',
   'pendingPlanWorkbook', 'planImportWorkbook', 'planImportSheet',
   'areaName', 'selectPlanningArea', 'selectPlanAreaFilter', 'shiftNormForItem', 'planQuantityNeedsReview', 'areaPlan', 'planSearchTokens', 'visibleAreaPlan', 'allVisiblePlanIncluded', 'someVisiblePlanIncluded', 'calculatedVisiblePlanCount', 'updatePlanItemsIncluded', 'togglePlanItemCalculated', 'setVisiblePlanIncluded', 'quantityResolvedPlanItemIds', 'unresolvedActiveCount',
   'renderPlanTable', 'renderPlan', 'renderCalculationDetails', 'openAlternativeDraft', 'closeAlternativeDraft', 'saveWorkingAsAlternativeTechnology', 'SectionTitle', 'renderHeader', 'excludeReturnRow', 'restoreReturnExclusion', 'renderReturnsV2', 'ProductCatalogField',
@@ -102,7 +102,8 @@ export const createHeaderFixture = (overrides = {}) => {
     ...load('@/lib/planowanie-zapotrzebowania/pickingDocumentRows'),
     ...load('@/lib/planowanie-zapotrzebowania/planImport'), ...load('@/lib/utils/cn'),
     BaseInput: load('@/components/ui/Input').Input, Input: load('@/components/ui/Input').Input,
-    today: '2026-08-31', currentUserName: 'Test', nowLabel: () => '08.09.2026, 12:00', dateOffsetKey: () => '2026-09-01',
+    today: '2026-08-31', currentUserName: 'Test', nowLabel: () => '08.09.2026, 12:00',
+    dateOffsetKey: (offset) => new Date(Date.UTC(2026, 7, 31 + offset)).toISOString().slice(0, 10),
     formatPlanDate: (date) => date.split('-').reverse().join('.'),
     fmt: (value) => String(value).replace('.', ','),
     readOnly: false, showDatePicker: false, customHorizon: false, showAllPlanAreas: false, returnAreaFilter: 'all', returnListMode: 'returns', planSearch: '', view: 'plan', deriveReturnsForDate: () => [],

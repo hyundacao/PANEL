@@ -3056,7 +3056,7 @@ function MaterialPlanningWorkspace({ requestedView, requestedSettingsSection }: 
   const selectPlanDate = (planDate: string) => {
     if (!planDate) return;
     if (!isMaterialPlanningDateRetained(planDate, today)) {
-      flash('Starsze plany nie są dostępne. Wybierz dzisiaj lub wczoraj.');
+      flash('Możesz cofnąć się maksymalnie o dwa dni.');
       return;
     }
     if (!closeCalculationEditorIfAllowed()) return;
@@ -3573,8 +3573,11 @@ function MaterialPlanningWorkspace({ requestedView, requestedSettingsSection }: 
     : undefined;
   const inheritedPlan = !currentPlanVersion && state.plan.length > 0;
   const tomorrow = dateOffsetKey(1);
+  const yesterday = dateOffsetKey(-1);
+  const dayBeforeYesterday = dateOffsetKey(-2);
   const historyCutoffDate = materialPlanningHistoryCutoffDateKey(today);
-  const savedPlanDates = [...new Set([
+  const otherPlanDates = [...new Set([
+    yesterday, dayBeforeYesterday,
     ...Object.keys(state.dailyPlans), ...state.planVersions.map((version) => version.planDate), state.selectedPlanDate
   ])].filter((date) => (
     date !== today
@@ -3811,7 +3814,9 @@ function MaterialPlanningWorkspace({ requestedView, requestedSettingsSection }: 
             }}>
               <option value={today}>Dzisiaj · {formatPlanDate(today)}</option>
               <option value={tomorrow}>Jutro · {formatPlanDate(tomorrow)}</option>
-              {savedPlanDates.map((date) => <option key={date} value={date}>{formatPlanDate(date)}</option>)}
+              {otherPlanDates.map((date) => <option key={date} value={date}>
+                {date === yesterday ? 'Wczoraj · ' : date === dayBeforeYesterday ? 'Przedwczoraj · ' : ''}{formatPlanDate(date)}
+              </option>)}
               <option value="custom">Inny dzień...</option>
             </SelectField>
           {showDatePicker ? <Input aria-label="Wybrana data produkcji" className="mt-2 h-[52px] max-h-[52px] min-h-[52px] rounded-xl" type="date" min={historyCutoffDate} value={state.selectedPlanDate} onChange={(event) => selectPlanDate(event.target.value)} /> : null}
@@ -3935,7 +3940,7 @@ function MaterialPlanningWorkspace({ requestedView, requestedSettingsSection }: 
       {visibleAreaPlan.length ? planningSections(visibleAreaPlan).map((section, index) => <Fragment key={`${index}-${section.title}`}>{renderPlanTable(section.items, section.title,
         section.group === 'planned' ? 'Pozycje przyszłe są wyłączone do ręcznego zaznaczenia.' : section.group === 'emergency' ? 'Pozycje wymagające reakcji.' : '', section.group)}</Fragment>)
         : <p className="py-8 text-center text-sm text-muted">{areaPlan.length ? 'Brak produktów pasujących do wyszukiwania.' : showAllPlanAreas ? 'Brak pozycji w planie.' : `Brak pozycji w strefie: ${areaName(state.selectedAreaId)}.`}</p>}
-    </div> : <EmptyState title={`Brak planu na ${formatPlanDate(state.selectedPlanDate)}`} description="Wgraj pierwszy plan dla wybranej daty. Historia obejmuje dzisiaj i wczoraj." />}
+    </div> : <EmptyState title={`Brak planu na ${formatPlanDate(state.selectedPlanDate)}`} description="Wgraj pierwszy plan dla wybranej daty. Historia obejmuje dzisiaj i dwa poprzednie dni." />}
     {state.plan.length ? <Card className="flex flex-col gap-4 border-[rgba(255,122,26,0.32)] p-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <p className="text-base font-bold text-title">Eksport składu technologii</p>

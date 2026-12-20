@@ -334,6 +334,64 @@ test('confirmation imports only selected rows and keeps their three plan section
   assert.equal(h.context.planImportInFlightRef.current, false);
 });
 
+test('December plan skips merged headings and hidden orders, separates painting and reads Excel dates', async () => {
+  const plan = new ExcelJS.Workbook();
+  const sheet = plan.addWorksheet('18.12');
+  sheet.addRow(['18.12.2026 I, II, III', '', 'ILOŚĆ:', 'ST.', 'NORMA']);
+  sheet.addRow([]);
+  sheet.mergeCells('A1:B2');
+  for (const column of ['C', 'D', 'E']) sheet.mergeCells(column + '1:' + column + '2');
+  sheet.addRow([1, 'WHEEL (A100)', 191000, 'WTR 35', 17370]);
+  sheet.addRow(['', 'AWARYJNIE']);
+  sheet.addRow(['', 'EMERGENCY', 7500, 'WTR 30', 2300]);
+  sheet.addRow(['', 'NARZĘDZIOWNIA']);
+  sheet.addRow(['', 'LAKIERNIA']);
+  sheet.addRow(['', 'PANEL', 550, 'ST 55']);
+  sheet.addRow(['', 'TRAY', 480]);
+  sheet.mergeCells('D8:D9');
+  sheet.addRow(['', 'PLANOWANE ZMIANY ZLECEŃ']);
+  sheet.addRow([46373, 'WHEEL (A100)', 200000, 'WTR 35', 17370]).hidden = true;
+  sheet.addRow([46375, 'GRILLE', 2880, 'WTR 37', 1100]);
+  sheet.addRow(['', 'OTHER GRILLE', 800, 'WTR 37', 400]);
+  sheet.mergeCells('A12:A13');
+  sheet.getCell('A12').numFmt = 'dd.mm.yyyy';
+  const h = createHarness();
+  await h.preparePlanImport(fileFor('18.12.xlsx', await plan.xlsx.writeBuffer()));
+  h.context.setSelectedSheetName('18.12');
+  await h.importSelectedSheet();
+  assert.equal(h.context.importError, null);
+  assert.deepEqual(Array.from(h.context.tasks, t => [t.id, t.planGroup, t.station, t.quantity, t.material]), [
+    ['18.12-2', 'standard', 'WTR 35', '191000', ''],
+    ['18.12-4', 'emergency', 'WTR 30', '7500', ''],
+    ['18.12-7', 'paintshop', 'ST 55', '550', ''],
+    ['18.12-8', 'paintshop', 'ST 55', '480', ''],
+    ['18.12-11', 'planned', 'WTR 37', '2880', '19.12.2026'],
+    ['18.12-12', 'planned', 'WTR 37', '800', '19.12.2026']
+  ]);
+  assert.equal(h.saves.length, 1);
+});
+
+test('correcting the old classification preserves an assigned order at its original sheet row only', () => {
+  const h = createHarness();
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+    ['', 'Planowane zmiany zlecen:'],
+    ['21.12', 'DETAIL', 400, 'WTR 44', 600]
+  ]), 'Plan');
+  const [order] = h.parseTasks(workbook, 'Plan');
+  assert.equal(order.planGroup, 'planned');
+  const old = { ...order, planGroup: 'standard', material: '', kinds: ['rozruch'], teams: ['process'], notes: { process: 'Keep' } };
+  const next = h.mergeImportedTasks([order], [old], {});
+  assert.equal(next.length, 1);
+  assert.equal(next[0].planGroup, 'planned');
+  assert.equal(next[0].material, '21.12');
+  assert.equal(next[0].notes.process, 'Keep');
+  assert.deepEqual(next[0].teams, ['process']);
+  const unrelated = h.mergeImportedTasks([order], [{ ...old, id: 'Other-1' }], {});
+  assert.equal(unrelated[0].teams.length, 0);
+  assert.ok(unrelated[1].kinds.includes('anulowane'));
+});
+
 test('reimport preserves assignments but drops unrelated unassigned plan rows', async () => {
   const h = createHarness();
   await h.preparePlanImport(fileFor());

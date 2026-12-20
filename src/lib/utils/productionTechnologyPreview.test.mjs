@@ -162,10 +162,10 @@ test('unchanged scoped reads check only the revision instead of rereading recipe
 
 test('actual API removes expired workspace history but preserves a continuing working recipe and stock', async () => {
   const api = planningApi();
-  const old = relativeDay(-2), yesterday = relativeDay(-1);
+  const old = relativeDay(-3), boundary = relativeDay(-2), yesterday = relativeDay(-1);
   const plan = [{ ...item('alternative'), manualOverride: true, workingMaterials: [{ code: 'ALT', usage: 0.5, unit: 'kg' }] }];
-  const next = { ...state(), plan, dailyPlans: { [old]: plan, [yesterday]: plan, [day]: plan },
-    planVersions: [{ id: 'old', planDate: old }, { id: 'yesterday', planDate: yesterday }],
+  const next = { ...state(), plan, dailyPlans: { [old]: plan, [boundary]: plan, [yesterday]: plan, [day]: plan },
+    planVersions: [{ id: 'old', planDate: old }, { id: 'boundary', planDate: boundary }, { id: 'yesterday', planDate: yesterday }],
     archive: [{ id: 'old', at: `${old}T12:00:00Z` }, { id: 'today', at: `${day}T12:00:00Z` }],
     returnStatuses: { [`${old}|hall|material`]: 'completed', [`${day}|hall|material`]: 'open' },
     inventory: [{ code: 'ALT', qty: 12 }], returnExclusions: [{ id: 'permanent' }] };
@@ -173,8 +173,8 @@ test('actual API removes expired workspace history but preserves a continuing wo
   assert.equal(result.status, 200);
   const saved = api.rows.get('workspace:planner').state;
   assert.deepEqual(saved.plan, plan);
-  assert.deepEqual(Object.keys(saved.dailyPlans), [yesterday, day]);
-  assert.deepEqual(saved.planVersions.map(row => row.id), ['yesterday']);
+  assert.deepEqual(Object.keys(saved.dailyPlans), [boundary, yesterday, day]);
+  assert.deepEqual(saved.planVersions.map(row => row.id), ['boundary', 'yesterday']);
   assert.deepEqual(saved.archive.map(row => row.id), ['today']);
   assert.equal(saved.returnStatuses, undefined, 'shared return decisions are not copied into the private workspace');
   assert.deepEqual(saved.inventory, next.inventory);
@@ -185,18 +185,19 @@ test('actual API removes expired workspace history but preserves a continuing wo
 
 test('stale document baselines cannot resurrect expired data or cause a false merge conflict', async () => {
   const api = planningApi();
-  const old = relativeDay(-2);
+  const old = relativeDay(-3);
+  const boundary = { id: 'boundary', areaId: 'hala-1', planDate: relativeDay(-2), rows: [{ qty: 3 }] };
   const expired = { id: 'expired', areaId: 'hala-1', planDate: old, rows: [{ qty: 1 }] };
   const current = { id: 'current', areaId: 'hala-1', planDate: day, rows: [{ qty: 2 }] };
   const active = [{ ...item('working'), manualOverride: true, workingMaterials: [{ code: 'ALT', usage: 0.5 }] }];
-  api.rows.set('main', { revision: 1, state: { technologies: [], documents: [expired, current],
+  api.rows.set('main', { revision: 1, state: { technologies: [], documents: [expired, current, boundary],
     plan: active, selectedPlanDate: old, dailyPlans: { [old]: active }, planVersions: [{ id: 'old', planDate: old }],
     archive: [{ id: 'old', at: `${old}T12:00:00Z` }],
     returnStatuses: { [`${old}|hall|material`]: 'completed', [`${day}|hall|material`]: 'open' } } });
-  const result = await api.putDocuments({ ...state(), documents: [expired, { ...current, rows: [{ qty: 9 }] }] }, [expired, current]);
+  const result = await api.putDocuments({ ...state(), documents: [expired, { ...current, rows: [{ qty: 9 }] }, boundary] }, [expired, current, boundary]);
   assert.equal(result.status, 200);
   const shared = api.rows.get('main').state;
-  assert.deepEqual(shared.documents.map(row => row.id), ['current']);
+  assert.deepEqual(shared.documents.map(row => row.id), ['current', 'boundary']);
   assert.equal(shared.documents[0].rows[0].qty, 9);
   assert.deepEqual(shared.plan, active);
   assert.deepEqual(shared.dailyPlans, {});

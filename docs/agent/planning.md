@@ -29,10 +29,11 @@
 - Ekran -> [usePlanningAutosave](<../../src/lib/planowanie-zapotrzebowania/usePlanningAutosave.ts>) -> [silnik](<../../src/lib/planowanie-zapotrzebowania/autosave.ts>) -> [API GET/PUT](<../../src/app/api/planowanie-zapotrzebowania/route.ts>) -> `material_planning_state` przez RPC `save_material_planning_state`.
 - Duze zapisy: [saveTransport](<../../src/lib/planowanie-zapotrzebowania/saveTransport.ts>) kompresuje JSON; [saveBody.server](<../../src/lib/planowanie-zapotrzebowania/saveBody.server.ts>) autoryzuje i limituje rozpakowanie; stary JSON, rewizje/scalanie bez zmian.
 - [draftCache](<../../src/lib/planowanie-zapotrzebowania/draftCache.ts>): IndexedDB z migracja/fallbackiem localStorage. Sukces kopii dopiero po transakcji.
-- [Retencja](<../../src/lib/planowanie-zapotrzebowania/historyRetention.ts>): dzis/wczoraj/przyszlosc, klient/zapis/scalanie. Zachowuje plan/receptury robocze/spis/ustawienia; inne moduly/projekcje poza zakresem.
+- [Retencja](<../../src/lib/planowanie-zapotrzebowania/historyRetention.ts>): 2 dni wstecz/dzis/przyszlosc, klient/zapis/scalanie. Zachowuje plan/receptury robocze/spis/ustawienia; tylko planowanie.
 - [stateScopes](<../../src/lib/planowanie-zapotrzebowania/stateScopes.ts>) rozdziela `main` (wspolna biblioteka/ustawienia/dokumenty) i `workspace:<userId>` (plan roboczy); pilnuje rewizji i scalania.
 - `scope=technology-library`: osobny odczyt/zapis technologii, bez workspace/dokumentow. `scope=workspace`: `projectPlanningWorkspace`/`selectPlanningTechnologies` wybieraja receptury, warianty/zaleznosci planu. Bez scope pelny odczyt.
 - Import: `handleImportSelectedSheet` -> `ensurePlanTechnologies` -> POST `plan-technologies` -> import. Oddzielne cache, wspolna bariera zapisu; stary draft odzyskiwany w pelnym trybie.
+- PLANOWANE ZMIANY ZLECEŃ/FORM: `planned`, domyslnie wylaczone.
 - Technologia -> plan/obliczenia -> strefa -> dokument -> zwroty/Excel. Nie zmieniaj ID przy zmianie roli bazowa/awaryjna.
 - `planningCalculations`: cache po ilosci/recepturze/bibliotece/spisie/dokumentach/zakresie/strefie, nie zapisie/historii. `technologiesFor`: jedna wersja biblioteki. Bez mutacji planu/spisu.
 - Biblioteka, robocza receptura i dokument to rozne zapisy; nie przepisuj archiwum przy zmianie biblioteki.
