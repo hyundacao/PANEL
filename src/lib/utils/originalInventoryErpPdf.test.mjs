@@ -73,6 +73,19 @@ function pdfFile(pages, compressed = false) {
   return new File([Buffer.concat(parts)], 'erp.pdf', { type: 'application/pdf' });
 }
 
+test('a blank available column is zero, never the reservation or the physical balance', async () => {
+  const items = await parsePdf(pdfFile([[
+    ...cells(185, '4103', '678', 'DESSICANT', '25,000', '', 'kg'), text(612, 185, '25,000'),
+    ...cells(205, '1363', '532', 'KARTON', '96,000', '88,000'), text(612, 205, '8,000'),
+    ...cells(225, '3', 'C', 'ZERO', '10', '0'), text(612, 225, '10'),
+    ...cells(245, '4', 'D', 'BLANK', '12', ''),
+    ...cells(265, '5', 'E', 'NO REAL STOCK', '', ''), text(612, 265, '7')
+  ]]));
+  assert.deepEqual(items.map(item => [item.indexCode, item.realQty, item.availableQty]), [
+    ['678', 25, 0], ['532', 96, 88], ['C', 10, 0], ['D', 12, 0]
+  ]);
+});
+
 test('keeps the next index multiline name out of the preceding grate row', async () => {
   const items = await parsePdf(pdfFile([[
     separator(175),
@@ -183,6 +196,8 @@ test('different indices with identical names remain separate', async () => {
 test('parses the checked-in stock report without losing rows or multiline names', async () => {
   const items = await parsePdf(new File([readFileSync(resolve(root, 'stanyna dzienpdf.pdf'))], 'stock.pdf', { type: 'application/pdf' }));
   assert.equal(items.length, 379);
+  const reserved = items.find(item => item.indexCode === '532');
+  assert.deepEqual([reserved.realQty, reserved.availableQty], [8, 0]);
   const grate = items.find((item) => item.indexCode === '1598-7');
   assert.equal(grate.name, 'KRATA STALOWA 1M IMPORT Z LOGO DOMELO');
   assert.equal(grate.realQty, 71);

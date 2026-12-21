@@ -100,6 +100,32 @@ const getSheet = async calls => {
   return workbook.getWorksheet('Raport');
 };
 
+test('availability view hides only known zero, for counted and uncounted items, also in Excel', async () => {
+  const dailySummary = ['FULL', 'PARTIAL', 'UNKNOWN'].map(name => ({ name, key: name, qty: 25, unit: 'kg' }));
+  const erpSnapshotMap = new Map([['FULL', 0], ['PARTIAL', 8], ['NOT COUNTED', 0]].map(([name, availableQty]) =>
+    [name, { name, realQty: 25, availableQty, unit: 'kg' }]));
+  const getEntries = reportQuantityMode => {
+    const context = {
+      dailySummary, erpSnapshotMap, reportQuantityMode, showReportUncountedItems: true,
+      useMemo: fn => fn(), dailyReportExcludePatterns: [], exportCatalogCollator: new Intl.Collator('pl')
+    };
+    for (const id of ['allReportSourceEntries', 'reportSourceEntries']) {
+      if (initializers.has(id)) vm.runInNewContext(compile(`globalThis.${id} = ${initializers.get(id)};`), context);
+    }
+    return Array.from(context.reportSourceEntries);
+  };
+  assert.deepEqual(getEntries('real').map(row => row.name), ['FULL', 'NOT COUNTED', 'PARTIAL', 'UNKNOWN']);
+  const visible = getEntries('available');
+  assert.deepEqual(visible.map(row => row.name), ['PARTIAL', 'UNKNOWN']);
+  const { run, calls, context } = createExport({ dates: [] });
+  Object.assign(context, { reportSourceEntries: visible, erpSnapshotMap, visibleReportModes: [context.visibleReportModes[1]] });
+  await run();
+  const sheet = await getSheet(calls);
+  const values = sheet.getSheetValues().flat();
+  assert.ok(values.includes('PARTIAL') && values.includes('UNKNOWN'));
+  assert.ok(!values.includes('FULL') && !values.includes('NOT COUNTED'));
+});
+
 test('opening reports requests only the four visible history dates, not the 60-day export', async () => {
   assert.ok(historyQuery);
   const requested = [];

@@ -9,7 +9,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 import { syncOriginalInventoryCatalogFromSnapshot } from '@/lib/utils/originalInventoryCatalogSync';
 import { assertOriginalInventoryImportIndices, ORIGINAL_INVENTORY_INDEX_TIMESTAMP_ERROR } from '@/lib/utils/originalInventoryIndex';
 import { originalErpRetentionCutoff } from '@/lib/utils/paintTapeInventoryArchive';
-import { getInventoryImportIndexColumns, normalizeInventoryImportHeader } from '@/lib/utils/originalInventoryImportColumns';
+import { readSnapshotStockCells, snapshotHeaderLayout } from '@/lib/utils/originalInventoryImportColumns';
 import {
   normalizeOriginalInventoryName,
   normalizeOriginalInventoryNameKey
@@ -40,44 +40,6 @@ const extractSnapshotWarehouseCode = (value: unknown) => {
   return match[0].replace(/\s+/g, '-').toUpperCase();
 };
 
-const parseSnapshotQty = (value: unknown) => {
-  if (typeof value === 'number') {
-    return Number.isFinite(value) ? value : null;
-  }
-  const normalized = normalizeImportCell(value).replace(/\s+/g, '').replace(',', '.');
-  if (!normalized) return null;
-  const parsed = Number(normalized);
-  return Number.isFinite(parsed) ? parsed : null;
-};
-
-const isSnapshotHeaderRow = (name: string, availableQty: unknown, realQty: unknown) => {
-  const normalizedName = name.toLowerCase();
-  const availableQtyText = normalizeImportCell(availableQty).toLowerCase();
-  const realQtyText = normalizeImportCell(realQty).toLowerCase();
-  const nameHeaders = new Set(['nazwa', 'material', 'tworzywo', 'kartoteka', 'name']);
-  const availableQtyHeaders = new Set([
-    'stan do dyspozycji erp',
-    'stan do dyspozycji',
-    'dostepne',
-    'dostępne',
-    'available',
-    'available qty',
-    'stan dostepny',
-    'stan dostępny',
-    'ilosc',
-    'ilość',
-    'qty',
-    'quantity',
-    'stan'
-  ]);
-  const realQtyHeaders = new Set(['stan rzeczywisty erp', 'stan rzeczywisty']);
-  return (
-    nameHeaders.has(normalizedName) &&
-    availableQtyHeaders.has(availableQtyText) &&
-    (realQtyText === '' || realQtyHeaders.has(realQtyText))
-  );
-};
-
 const isMissingSnapshotsTableError = (error: unknown) => {
   if (!error || typeof error !== 'object') return false;
   const candidate = error as { code?: unknown; message?: unknown; details?: unknown };
@@ -95,16 +57,6 @@ const isMissingSnapshotsTableError = (error: unknown) => {
     text.includes('original_inventory_erp_snapshots_date_name_idx') ||
     text.includes('duplicate key value violates unique constraint')
   );
-};
-
-const snapshotHeaderLayout = (row: unknown[]) => {
-  const headers = row.map(normalizeInventoryImportHeader);
-  const find = (...names: string[]) => headers.findIndex(header => names.includes(header));
-  const name = find('nazwa', 'material', 'tworzywo', 'kartoteka', 'name');
-  const available = find('stan do dyspozycji erp', 'stan do dyspozycji', 'dostepne', 'available', 'available qty', 'stan dostepny', 'ilosc', 'qty', 'quantity', 'stan');
-  if (name < 0 || available < 0) return null;
-  return { name, available, real: find('stan rzeczywisty erp', 'stan rzeczywisty', 'real qty'),
-    unit: find('jednostka', 'jedn', 'jm', 'j m', 'unit'), ...getInventoryImportIndexColumns(row) };
 };
 
 const parseSnapshotImportFile = async (file: File) => {
@@ -142,19 +94,10 @@ const parseSnapshotImportFile = async (file: File) => {
   rows.forEach((row, index) => {
     if (layout && index === 0) return;
     const name = normalizeOriginalInventoryName(row?.[layout?.name ?? 0]);
-    const availableQty = parseSnapshotQty(row?.[layout?.available ?? 1]);
-    const thirdCell = row?.[2];
-    const thirdCellText = normalizeImportCell(thirdCell);
-    const parsedRealQty = parseSnapshotQty(thirdCell);
-    const fourthCellText = normalizeImportCell(row?.[3]);
-    const usesNewLayout = fourthCellText.length > 0;
-    const realQty = layout ? (layout.real >= 0 ? parseSnapshotQty(row[layout.real]) : availableQty)
-      : usesNewLayout ? parsedRealQty : parsedRealQty ?? availableQty;
-    const unitCell = layout ? normalizeImportCell(row[layout.unit]) : usesNewLayout ? fourthCellText : thirdCellText;
+    const { realQty, availableQty, unitCell } = readSnapshotStockCells(row, layout);
     const catalogIssue = /[\p{L}]/u.test(unitCell) ? undefined : 'Brak jednostki w pliku — nie dodano kartoteki.';
 
     if (!name) return;
-    if (index === 0 && isSnapshotHeaderRow(name, row?.[1], row?.[2])) return;
     if (realQty === null || availableQty === null) return;
 
     const indexCode = normalizeSnapshotIndexCode(row?.[layout?.index1 ?? 4]);

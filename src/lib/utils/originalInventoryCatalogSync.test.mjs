@@ -445,6 +445,39 @@ test('both catalog and stock imports save two indices in one row and preserve in
   }
 });
 
+test('ERP stock import retains physical quantities for empty availability, without counting reservations', async () => {
+  const f = fixture();
+  const response = await f.importFile([], '2026-12-03', false, false, [
+    ['Indeks 2', 'Nazwa', 'Stan rzeczywisty', 'Karty rezerwacyjne', 'Jm.', 'Stan do dyspozycji'],
+    ['678', 'DESSICANT', 25, 25, 'kg'],
+    ['532', 'KARTON', 96, 8, 'szt.', 88],
+    ['580', 'DRUGI', 20, 20, 'szt.', 0],
+    ['581', 'TRZECI', 30, 30, 'szt.', '  '],
+    ['582', 'BAD VALUE', 10, 0, 'kg', 'error']
+  ]);
+  assert.equal(response.status, 200);
+  assert.deepEqual(f.state.tables.original_inventory_erp_snapshots.map(r => [r.index_code2, r.real_qty, r.available_qty]), [
+    ['678', 25, 0], ['532', 96, 88], ['580', 20, 0], ['581', 30, 0]
+  ]);
+  const result = await f.app('getOriginalInventoryErpSnapshot', { snapshotDate: '2026-12-03' });
+  const item = result.find(r => r.indexCode2 === '678');
+  assert.deepEqual([item.snapshotDate, item.realQty, item.availableQty], ['2026-12-03', 25, 0]);
+});
+
+test('a blank second cell requires a physical balance in a positional stock file', async () => {
+  const f = fixture();
+  const response = await f.importFile([], undefined, false, false, [
+    ['FULL', '', '25,50', 'kg', '678'],
+    ['OLD', 12, 'kg'],
+    ['MISSING', '', 'kg'],
+    ['INVALID', 'abc', 8, 'kg']
+  ]);
+  assert.equal(response.status, 200);
+  assert.deepEqual(f.state.tables.original_inventory_erp_snapshots.map(r => [r.name, r.real_qty, r.available_qty]), [
+    ['FULL', 25.5, 0], ['OLD', 12, 12]
+  ]);
+});
+
 test('snapshot header order may change without swapping the two indices or quantities', async () => {
   const f = fixture();
   const response = await f.importFile([], undefined, false, false, [

@@ -1,20 +1,20 @@
 # Kartoteki I Spis
 
-UI: `/planowanie-zapotrzebowania?view=spis`. [Stary adres](<../../src/app/(main)/spis-oryginalow/page.tsx>) tylko przekierowuje; nie naprawiaj tam formularza.
+UI: `/planowanie-zapotrzebowania?view=spis`. [Stary adres](<../../src/app/(main)/spis-oryginalow/page.tsx>) tylko przekierowuje.
 
 ## Punkty Wejscia
 
 | Zmiana | Plik | Kotwice |
 | --- | --- | --- |
-| Formularz, katalog, import, zestawienie i eksport spisu | [SpisRzeczywisty](<../../src/components/planowanie-zapotrzebowania/SpisRzeczywisty.tsx>) | `handleCatalogFileChange`, `handleCatalogImport`, `buildInventoryIndex2Resolver` |
+| Formularz, katalog, import, raport, eksport | [SpisRzeczywisty](<../../src/components/planowanie-zapotrzebowania/SpisRzeczywisty.tsx>) | `handleCatalogFileChange`, `handleCatalogImport`, `buildInventoryIndex2Resolver` |
 | Podpowiedzi / indeks 2 | [originalInventorySpisSearch](<../../src/lib/utils/originalInventorySpisSearch.ts>) | `getOriginalInventorySpisIndex2`, `searchOriginalInventorySpisSuggestions`; indeks 2 lub sama nazwa przed limitem |
 | Przygotowany katalog szukania / SQL 12 | [search projection](<../../src/lib/utils/originalInventorySearchProjection.ts>) | `readOriginalInventorySearchCandidates`, `refreshOriginalInventorySearchProjection` |
-| Naglowki Excel i odczyt wierszy | [kolumny](<../../src/lib/utils/originalInventoryImportColumns.ts>) / [parser](<../../src/lib/utils/originalInventoryCatalog.ts>) | |
+| Excel | [kolumny](<../../src/lib/utils/originalInventoryImportColumns.ts>) / [parser](<../../src/lib/utils/originalInventoryCatalog.ts>) | |
 | Zapis importu kartotek | [import route](<../../src/app/api/original-inventory-catalog/import/route.ts>) | |
 | Rejestr par i zablokowane kartoteki | [register](<../../src/lib/utils/originalInventoryCatalogRegister.ts>) | `createCatalogRegisterResolver`, `applyOriginalInventoryCatalogRegister` |
 | Odczyt/zapis rejestru, blokady | [register server](<../../src/lib/utils/originalInventoryCatalogRegisterServer.ts>) | `readOriginalInventoryCatalogRegister`, `importOriginalInventoryCatalogRegister`, `assertOriginalInventoryCatalogAllowed` |
 | Aktualizacja nazw / synchronizacja z ERP | [catalog sync](<../../src/lib/utils/originalInventoryCatalogSync.ts>) | `syncOriginalInventoryCatalogFromSnapshot` |
-| Import stanow ERP i PDF | [import route](<../../src/app/api/original-inventory-erp-snapshot/import/route.ts>) / [PDF parser](<../../src/lib/utils/originalInventoryErpPdf.ts>) | |
+| Stany ERP | [API](<../../src/app/api/original-inventory-erp-snapshot/import/route.ts>) / [PDF](<../../src/lib/utils/originalInventoryErpPdf.ts>) | |
 | Dopasowanie obu indeksow, dawnych nazw i jednostek | [ERP match](<../../src/lib/utils/originalInventoryErpMatch.ts>) | `findOriginalInventoryCatalogMaterial`, `buildOriginalInventoryNameResolver`, `matchOriginalInventoryErpStock` |
 | Podpowiedz stanu ERP / alerty | [SpisErpAvailability](<../../src/components/planowanie-zapotrzebowania/SpisErpAvailability.tsx>) / [alerty](<../../src/lib/utils/originalInventoryAlerts.ts>) / [API wyjatkow](<../../src/app/api/original-inventory-alert-exclusions/route.ts>) | |
 | Dostep do wlasnych wpisow | [ownership](<../../src/lib/utils/originalInventoryOwnership.ts>) | |
@@ -32,7 +32,7 @@ UI: `/planowanie-zapotrzebowania?view=spis`. [Stary adres](<../../src/app/(main)
 - SQL 12: triggery/atomowa publikacja (`WHERE ordinal > 0`); brak projekcji: fallback + `after` raz/30 s/generacje/proces. RPC 2 s, klient 10 s. Bez LIMIT; JS: `inventoriedNames` przed limitem 24. Przy zawezaniu: RPC z pustymi terminami sprawdza generacje; serwer filtruje zgodna pule (do 2048/tryb).
 - [Spis](<../../src/lib/utils/originalInventoryReadWindow.ts>): lokalny dzien; [raport](<../../src/lib/utils/originalInventoryReport.ts>): 4 pasujace daty, 60 dni na klik XLSX; nazwy historyczne na zadanie.
 - Tabele: `original_inventory_catalog`, `original_inventory_entries`, `original_inventory_erp_snapshots`, `original_inventory_silos`, `original_inventory_silo_entries`. Rzeczywisty spis != stan ERP.
-- ERP: oba indeksy; `tableErpReference` to podglad wg nazwy/JM.
+- ERP: oba indeksy; `tableErpReference` wg nazwy/JM. PDF i `readSnapshotStockCells`: puste dysp. = 0, nie rezerwacja. Raport/XLSX dysp. pomija 0, nie brak ERP.
 - Pary indeksow i lista zablokowanych sa rowniez w `material_planning_state`, ID `original-inventory-catalog-register`. Nie zakladaj obecnosci kolumny `index_code2` w produkcji tylko dlatego, ze jest SQL 11.
 - SQL 13: zapis/edycja spisu sprawdza wersje rejestru; pelny odczyt przy zmianie, braku kopii lub RPC. Ten sam resolver, bez zmian podpowiedzi.
 - Zablokowane kartoteki wypadaja z biezacego wyboru; historia i stare ID nie sa kasowane. `catalogIds` i `previousNames` podtrzymuja odwolania.
@@ -50,4 +50,4 @@ UI: `/planowanie-zapotrzebowania?view=spis`. [Stary adres](<../../src/app/(main)
 - Zawieszone zapytania/anulowanie: [searchTimeout](<../../src/lib/utils/originalInventorySearchTimeout.test.mjs>) / [deadline](<../../src/lib/utils/originalInventorySearchTimeout.ts>).
 - Wpisy/strefy: [entryEditing](<../../src/lib/utils/originalInventoryEntryEditing.test.mjs>), [ownership](<../../src/lib/utils/originalInventoryOwnership.test.mjs>), [locationHierarchy](<../../src/lib/utils/originalInventoryLocationHierarchy.test.mjs>), [originalInventory](<../../src/lib/planowanie-zapotrzebowania/originalInventory.test.mjs>).
 - Palety: aktywny zestaw po ID/aliasie domyslny, sztuki recznie; wpisana ilosc blokuje automatyczna zmiane trybu. Testy: `SpisErpAvailability`, [zestawy](<../../src/lib/planowanie-zapotrzebowania/palletSets.test.mjs>), [dostep](<../../src/lib/planowanie-zapotrzebowania/palletAccess.test.mjs>). [Eksport](<../../src/components/planowanie-zapotrzebowania/SpisInventoryExport.test.mjs>).
-- Historia raportu / XLSX na zadanie: [SpisReportExport](<../../src/components/planowanie-zapotrzebowania/SpisReportExport.test.mjs>).
+- Raport: [XLSX](<../../src/components/planowanie-zapotrzebowania/SpisReportExport.test.mjs>), `originalInventoryErpPdf.test.mjs`.

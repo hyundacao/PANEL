@@ -143,6 +143,7 @@ import {
   isOriginalInventoryErpSnapshotPdfFile,
   parseOriginalInventoryErpSnapshotPdfFile
 } from '@/lib/utils/originalInventoryErpPdf';
+import { readSnapshotStockCells, snapshotHeaderLayout } from '@/lib/utils/originalInventoryImportColumns';
 
 const WAREHOUSE_STORAGE_KEY = 'spis-oryginalow-warehouse';
 const WAREHOUSE_NAME_STORAGE_KEY = 'spis-oryginalow-warehouse-name';
@@ -395,11 +396,6 @@ const formatDiffHistoryPair = (
   formatter: (point?: { dateKey: string; diffQty: number | null } | null) => string = formatDiffHistoryCell
 ) => `Rzecz: ${formatter(realPoint)} | Dysp: ${formatter(availablePoint)}`;
 
-const normalizeImportCell = (value: unknown) =>
-  String(value ?? '')
-    .replace(/\s+/g, ' ')
-    .trim();
-
 const normalizeCatalogNameKey = (value: unknown) =>
   normalizeOriginalInventoryName(value)
     .normalize('NFD')
@@ -528,44 +524,6 @@ const grindingMassUnavailableLabel = (match: GrindingMassMatch) => {
   return 'Brak jednoznacznie dopasowanej technologii bazowej.';
 };
 
-const parseSnapshotQty = (value: unknown) => {
-  if (typeof value === 'number') {
-    return Number.isFinite(value) ? value : null;
-  }
-  const normalized = normalizeImportCell(value).replace(/\s+/g, '').replace(',', '.');
-  if (!normalized) return null;
-  const parsed = Number(normalized);
-  return Number.isFinite(parsed) ? parsed : null;
-};
-
-const isSnapshotHeaderRow = (name: string, availableQty: unknown, realQty: unknown) => {
-  const normalizedName = name.toLowerCase();
-  const availableQtyText = normalizeImportCell(availableQty).toLowerCase();
-  const realQtyText = normalizeImportCell(realQty).toLowerCase();
-  const nameHeaders = new Set(['nazwa', 'material', 'tworzywo', 'kartoteka', 'name']);
-  const availableQtyHeaders = new Set([
-    'stan do dyspozycji erp',
-    'stan do dyspozycji',
-    'dostepne',
-    'dostępne',
-    'available',
-    'available qty',
-    'stan dostepny',
-    'stan dostępny',
-    'ilosc',
-    'ilość',
-    'qty',
-    'quantity',
-    'stan'
-  ]);
-  const realQtyHeaders = new Set(['stan rzeczywisty erp', 'stan rzeczywisty']);
-  return (
-    nameHeaders.has(normalizedName) &&
-    availableQtyHeaders.has(availableQtyText) &&
-    (realQtyText === '' || realQtyHeaders.has(realQtyText))
-  );
-};
-
 const parseSnapshotImportFile = async (
   file: File
 ): Promise<Array<{ name: string; realQty: number; availableQty: number; unit: string }>> => {
@@ -587,18 +545,12 @@ const parseSnapshotImportFile = async (
     string,
     { name: string; realQty: number; availableQty: number; unit: string }
   >();
+  const layout = snapshotHeaderLayout(rows[0] ?? []);
   rows.forEach((row, index) => {
-    const name = normalizeOriginalInventoryName(row?.[0]);
-    const availableQty = parseSnapshotQty(row?.[1]);
-    const thirdCell = row?.[2];
-    const thirdCellText = normalizeImportCell(thirdCell);
-    const parsedRealQty = parseSnapshotQty(thirdCell);
-    const fourthCellText = normalizeImportCell(row?.[3]);
-    const usesNewLayout = fourthCellText.length > 0;
-    const realQty = usesNewLayout ? parsedRealQty : parsedRealQty ?? availableQty;
-    const unitCell = usesNewLayout ? fourthCellText : thirdCellText;
+    if (layout && index === 0) return;
+    const name = normalizeOriginalInventoryName(row[layout?.name ?? 0]);
     if (!name) return;
-    if (index === 0 && isSnapshotHeaderRow(name, row?.[1], row?.[2])) return;
+    const { realQty, availableQty, unitCell } = readSnapshotStockCells(row, layout);
     if (realQty === null || availableQty === null) return;
     const key = normalizeCatalogNameKey(name);
     const existing = merged.get(key);
@@ -2431,7 +2383,7 @@ export default function SpisRzeczywisty() {
   );
   const uncountedInventoryAlertRows = visibleInventoryAlertRows.filter((row) => row.countedQty === null);
   const countedInventoryAlertRows = visibleInventoryAlertRows.filter((row) => row.countedQty !== null);
-  const reportSourceEntries = useMemo(() => {
+  const allReportSourceEntries = useMemo(() => {
     const rows = [...dailySummary];
     if (!showReportUncountedItems) return rows;
 
@@ -2453,11 +2405,15 @@ export default function SpisRzeczywisty() {
       return exportCatalogCollator.compare(a.unit.trim(), b.unit.trim());
     });
   }, [dailySummary, erpSnapshotMap, showReportUncountedItems]);
+  const reportSourceEntries = useMemo(() => reportQuantityMode === 'available'
+    ? allReportSourceEntries.filter(entry => erpSnapshotMap.get(entry.key)?.availableQty !== 0)
+    : allReportSourceEntries, [allReportSourceEntries, erpSnapshotMap, reportQuantityMode]);
+  // Keep the history query stable when switching columns; filter only the report and its export.
   const reportHistoryScope = useMemo(() => ({
     dateKey: spisDate, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    keys: [...new Set(reportSourceEntries.map(entry => entry.key))].sort(),
+    keys: [...new Set(allReportSourceEntries.map(entry => entry.key))].sort(),
     siloNames: [...siloMaterialNameByConfigId], siloEntryIds: [...siloConfigIdByGeneratedEntryId]
-  }), [spisDate, reportSourceEntries, siloMaterialNameByConfigId, siloConfigIdByGeneratedEntryId]);
+  }), [spisDate, allReportSourceEntries, siloMaterialNameByConfigId, siloConfigIdByGeneratedEntryId]);
   const { data: inventoryHistory, isLoading: isInventoryHistoryLoading, isError: isInventoryHistoryError } = useQuery({
     queryKey: ['spis-oryginalow', 'report-comparisons', reportHistoryScope],
     queryFn: ({ signal }) => getOriginalInventoryReportHistory(reportHistoryScope, REPORT_HISTORY_DAYS_SHORT, signal),
@@ -4652,7 +4608,9 @@ export default function SpisRzeczywisty() {
                 Brakuje migracji bazy dla stanów ERP. Uruchom plik `supabase/04_spis_rzeczywisty_i_stany_erp.sql`.
               </p>
             ) : reportRows.length === 0 ? (
-              <p className="text-sm text-dim">Brak wpisów dla wybranego dnia.</p>
+              <p className="text-sm text-dim">
+                {allReportSourceEntries.length ? 'Wszystkie pozycje mają zerowy stan do dyspozycji.' : 'Brak wpisów dla wybranego dnia.'}
+              </p>
             ) : (
               <>
                 {false && (

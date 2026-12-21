@@ -41,10 +41,9 @@ const PDF_NAME_MAX_X = 440;
 const PDF_UNIT_MIN_X = 440;
 const PDF_UNIT_MAX_X = 485;
 const PDF_REAL_MIN_X = 520;
-const PDF_REAL_MAX_X = 620;
+const PDF_REAL_MAX_X = 600;
 const PDF_AVAILABLE_MIN_X = 680;
 const PDF_AVAILABLE_MAX_X = 740;
-const PDF_AVAILABLE_FALLBACK_MIN_X = 600;
 
 const normalizeImportCell = (value: unknown) =>
   String(value ?? '')
@@ -458,18 +457,12 @@ const buildPdfSnapshotRows = (segments: PdfTextSegment[], rowSeparators: number[
     const realQtySegment = numericSegments.find(
       (segment) => segment.x >= PDF_REAL_MIN_X && segment.x < PDF_REAL_MAX_X
     );
-    const availableQtySegment =
-      numericSegments.find((segment) => segment.x >= PDF_AVAILABLE_MIN_X && segment.x < PDF_AVAILABLE_MAX_X) ??
-      numericSegments
-        .filter(
-          (segment) =>
-            segment.x >= PDF_AVAILABLE_FALLBACK_MIN_X &&
-            segment.x < PDF_AVAILABLE_MIN_X &&
-            (!realQtySegment || segment.x > realQtySegment.x + 30)
-        )
-        .at(-1);
+    // The column between real and available is reserved stock, never availability.
+    const availableQtySegment = rowSegments.find(
+      (segment) => segment.x >= PDF_AVAILABLE_MIN_X && segment.x < PDF_AVAILABLE_MAX_X
+    );
     const realQty = parseSnapshotQty(realQtySegment?.text);
-    const availableQty = parseSnapshotQty(availableQtySegment?.text);
+    const availableQty = availableQtySegment ? parseSnapshotQty(availableQtySegment.text) : 0;
 
     return {
       name,
